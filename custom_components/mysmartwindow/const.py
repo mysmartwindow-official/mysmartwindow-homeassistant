@@ -4,7 +4,8 @@ DOMAIN = "mysmartwindow"
 
 # Cloud API (only used during setup to fetch buildings, rooms and windows).
 CLOUD_API_URL = "https://www.mysmartwindow.com:33332/hope/v3/users/buildings"
-CLOUD_TIMEOUT = 60  # seconds
+CLOUD_TIMEOUT = 60  # seconds (setup)
+STARTUP_CLOUD_TIMEOUT = 15  # seconds (refresh at every start)
 
 # Local API: plain JSON over TCP to the device IP (documented port 443).
 SOCKET_PORT = 443

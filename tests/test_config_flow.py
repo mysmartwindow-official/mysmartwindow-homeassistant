@@ -42,6 +42,7 @@ async def test_success(hass: HomeAssistant, aioclient_mock) -> None:
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {"cloud_token": "  my-token  "}
     )
+    await hass.async_block_till_done()
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["data"]["cloud_token"] == "my-token"
     assert result["data"]["devices"] == cloud_buildings()
@@ -55,6 +56,7 @@ async def test_invalid_token_then_recover(hass: HomeAssistant, aioclient_mock) -
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {"cloud_token": "bad"}
     )
+    await hass.async_block_till_done()
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": "invalid_token"}
 
@@ -63,6 +65,7 @@ async def test_invalid_token_then_recover(hass: HomeAssistant, aioclient_mock) -
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {"cloud_token": "good"}
     )
+    await hass.async_block_till_done()
     assert result["type"] is FlowResultType.CREATE_ENTRY
 
 
@@ -73,6 +76,7 @@ async def test_server_error(hass: HomeAssistant, aioclient_mock) -> None:
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {"cloud_token": "t"}
     )
+    await hass.async_block_till_done()
     assert result["errors"] == {"base": "cannot_connect"}
 
 
@@ -85,6 +89,7 @@ async def test_network_errors(hass: HomeAssistant, aioclient_mock) -> None:
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"], {"cloud_token": "t"}
         )
+        await hass.async_block_till_done()
         assert result["errors"] == {"base": "cannot_connect"}
 
 
@@ -95,6 +100,7 @@ async def test_unexpected_payload(hass: HomeAssistant, aioclient_mock) -> None:
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {"cloud_token": "t"}
     )
+    await hass.async_block_till_done()
     assert result["errors"] == {"base": "cannot_connect"}
 
     aioclient_mock.clear_requests()
@@ -102,6 +108,7 @@ async def test_unexpected_payload(hass: HomeAssistant, aioclient_mock) -> None:
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {"cloud_token": "t"}
     )
+    await hass.async_block_till_done()
     assert result["errors"] == {"base": "cannot_connect"}
 
 
@@ -114,6 +121,7 @@ async def test_missing_buildings_creates_empty_entry(
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {"cloud_token": "t"}
     )
+    await hass.async_block_till_done()
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["data"]["devices"] == []
 
@@ -121,11 +129,12 @@ async def test_missing_buildings_creates_empty_entry(
 async def test_unexpected_error(hass: HomeAssistant) -> None:
     """Any other failure shows a generic error instead of crashing the flow."""
     with patch(
-        "custom_components.mysmartwindow.config_flow.MySmartWindowConfigFlow.get_cloud_devices",
+        "custom_components.mysmartwindow.config_flow.async_fetch_buildings",
         side_effect=RuntimeError("boom"),
     ):
         result = await _start(hass)
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"], {"cloud_token": "t"}
         )
+        await hass.async_block_till_done()
     assert result["errors"] == {"base": "unknown"}

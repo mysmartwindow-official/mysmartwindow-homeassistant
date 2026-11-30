@@ -43,7 +43,7 @@ class FakeWindow:
         return self.server.sockets[0].getsockname()[1]
 
     async def start(self) -> None:
-        self.server = await asyncio.start_server(self._handle, "127.0.0.1", 0)
+        self.server = await asyncio.start_server(self._handle, "0.0.0.0", 0)
 
     async def stop(self) -> None:
         if self.server is not None:
@@ -101,7 +101,9 @@ class FakeWindow:
         return {"ack": True}
 
 
-def cloud_buildings(nested: bool = False, ip: str = "127.0.0.1") -> list[dict]:
+def cloud_buildings(
+    nested: bool = False, ip: str = "127.0.0.1", basic_ip: str = "127.0.0.2"
+) -> list[dict]:
     """Return a Get_Buildings payload with one full and one basic window."""
     full = {
         "Id_Window": "WIN-EVO-1",
@@ -117,7 +119,7 @@ def cloud_buildings(nested: bool = False, ip: str = "127.0.0.1") -> list[dict]:
     }
     basic = {
         "Id_Window": "WIN-BASIC-1",
-        "Ip": ip,
+        "Ip": basic_ip,
         "Name": "Ventana",
         "Active": 1,
         "Services": ["S3", "S13"],

@@ -1,0 +1,140 @@
+"""Startup refresh from the cloud: the cause of "stopped working" reports.
+
+Up to 1.0.5 device IPs and the home token were frozen at setup, so a DHCP
+change or a new home token silently broke the integration (issues #1, #2).
+"""
+
+from __future__ import annotations
+
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import STATE_UNAVAILABLE
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.mysmartwindow.const import CLOUD_API_URL, DOMAIN
+
+from .simulator import FakeWindow, cloud_buildings
+
+TEMP = "sensor.salon_ventana_temperatura"
+
+
+def _entry(devices) -> MockConfigEntry:
+    return MockConfigEntry(
+        domain=DOMAIN, data={"cloud_token": "cloud-token", "devices": devices}
+    )
+
+
+async def _setup(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+
+async def test_new_ip_is_picked_up(
+    hass: HomeAssistant, fake_window: FakeWindow
+) -> None:
+    """A window whose IP changed works again after a restart, same entity ids."""
+    entry = _entry(cloud_buildings(ip="192.0.2.50"))  # IP saved at setup (stale)
+    entry.add_to_hass(hass)
+    registry = er.async_get(hass)
+    old = registry.async_get_or_create(
+        "sensor",
+        DOMAIN,
+        "192.0.2.50-4",
+        config_entry=entry,
+        suggested_object_id="salon_ventana_temperatura",
+    )
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    # The cloud (fixture) reports 127.0.0.1: the device is reached there.
+    assert hass.states.get(TEMP).state == "22.5"
+    assert registry.async_get(old.entity_id).unique_id == "WIN-EVO-1-4"
+    window = entry.data["devices"][0]["Home"]["Rooms"][0]["Windows"][0]
+    assert window["Ip"] == "127.0.0.1"
+    assert len(hass.states.async_entity_ids("sensor")) == 3
+
+
+async def test_new_home_token_is_picked_up(
+    hass: HomeAssistant, fake_window: FakeWindow
+) -> None:
+    """A rotated home bearer is fetched from the cloud at startup."""
+    stale = cloud_buildings()
+    stale[0]["Home"]["Bearer"] = "old-bearer"
+    await _setup(hass, _entry(stale))
+    assert hass.states.get(TEMP).state == "22.5"
+    assert all(r["bearer"] == fake_window.bearer for r in fake_window.requests)
+
+
+async def test_expired_access_token_falls_back(
+    hass: HomeAssistant, fake_window: FakeWindow, aioclient_mock, caplog
+) -> None:
+    """With a rejected access token the saved data is used and the user warned."""
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(CLOUD_API_URL, status=401)
+    entry = _entry(cloud_buildings())
+    await _setup(hass, entry)
+    assert entry.state is ConfigEntryState.LOADED
+    assert hass.states.get(TEMP).state == "22.5"
+    assert "access token is no longer valid" in caplog.text
+
+
+async def test_cloud_down_falls_back(
+    hass: HomeAssistant, fake_window: FakeWindow, aioclient_mock
+) -> None:
+    """Without internet the integration still starts with the saved data."""
+    for exc in (TimeoutError(), None):
+        aioclient_mock.clear_requests()
+        if exc:
+            aioclient_mock.get(CLOUD_API_URL, exc=exc)
+        else:
+            aioclient_mock.get(CLOUD_API_URL, status=503)
+        entry = _entry(cloud_buildings())
+        await _setup(hass, entry)
+        assert entry.state is ConfigEntryState.LOADED
+        assert hass.states.get(TEMP).state == "22.5"
+        assert await hass.config_entries.async_unload(entry.entry_id)
+        await hass.config_entries.async_remove(entry.entry_id)
+
+
+async def test_empty_cloud_answer_keeps_saved_data(
+    hass: HomeAssistant, fake_window: FakeWindow, aioclient_mock
+) -> None:
+    """A cloud glitch returning no windows does not wipe the devices."""
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(CLOUD_API_URL, json={"Remote_Data": {"Creator_Buildings": []}})
+    entry = _entry(cloud_buildings())
+    await _setup(hass, entry)
+    assert len(hass.states.async_entity_ids()) == 7
+    assert entry.data["devices"] == cloud_buildings()
+
+
+async def test_entry_without_token_uses_saved_data(
+    hass: HomeAssistant, fake_window: FakeWindow
+) -> None:
+    """Entries without a token are set up from the saved data."""
+    entry = MockConfigEntry(domain=DOMAIN, data={"devices": cloud_buildings()})
+    await _setup(hass, entry)
+    assert len(hass.states.async_entity_ids()) == 7
+
+
+async def test_rejected_then_recovers(
+    hass: HomeAssistant, fake_window: FakeWindow, caplog
+) -> None:
+    """ack=false makes entities unavailable with a clear hint, then recovers."""
+    from datetime import timedelta
+
+    from homeassistant.util import dt as dt_util
+    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+
+    await _setup(hass, _entry(cloud_buildings()))
+    fake_window.mode = "reject"
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=20))
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert hass.states.get(TEMP).state == STATE_UNAVAILABLE
+    assert "the home token may have changed" in caplog.text
+    fake_window.mode = "ok"
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=40))
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert hass.states.get(TEMP).state == "22.5"

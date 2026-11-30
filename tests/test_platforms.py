@@ -113,7 +113,8 @@ async def test_rejected_command_is_logged(
     await hass.services.async_call(
         "cover", "close_cover", {"entity_id": COVER}, blocking=True
     )
-    assert "rejected BLIND DOWN" in caplog.text
+    assert "rejected the request; the home token may have changed" in caplog.text
+    assert hass.states.get(COVER).state == STATE_UNAVAILABLE
 
 
 # --- Availability ------------------------------------------------------------
@@ -287,7 +288,7 @@ async def test_light_bad_color_reply(
 
 
 async def test_sensor_without_op_is_skipped(
-    hass: HomeAssistant, fake_window: FakeWindow
+    hass: HomeAssistant, fake_window: FakeWindow, aioclient_mock
 ) -> None:
     """Malformed sensor entries from the cloud are ignored."""
     from .simulator import cloud_buildings
@@ -295,6 +296,11 @@ async def test_sensor_without_op_is_skipped(
     data = cloud_buildings()
     data[0]["Home"]["Rooms"][0]["Windows"][0]["Sensors"] = [{"Value": 1}, "x"]
     data[0]["Home"]["Rooms"][1]["Windows"][0]["Sensors"] = None
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(
+        "https://www.mysmartwindow.com:33332/hope/v3/users/buildings",
+        json={"Remote_Data": {"Creator_Buildings": data}},
+    )
     entry = MockConfigEntry(
         domain="mysmartwindow", data={"cloud_token": "t", "devices": data}
     )

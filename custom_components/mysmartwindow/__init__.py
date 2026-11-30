@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 
-from .const import DOMAIN, PLATFORMS
+from .cloud import CannotConnect, InvalidToken, async_fetch_buildings
+from .const import DOMAIN, PLATFORMS, STARTUP_CLOUD_TIMEOUT
 from .helpers import iter_windows, window_title
 
 _LOGGER = logging.getLogger(__name__)
@@ -16,9 +19,13 @@ _LOGGER = logging.getLogger(__name__)
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up MySmartWindow from a config entry."""
-    buildings = entry.data.get("devices", [])
+    stored = entry.data.get("devices", [])
+    buildings = await _async_refresh_buildings(hass, entry, stored)
+
+    await _async_migrate_sensor_unique_ids(hass, entry, stored, buildings)
+
     windows = list(iter_windows(buildings))
-    _LOGGER.debug("Loaded %d windows from the config entry", len(windows))
+    _LOGGER.debug("Setting up %d windows", len(windows))
 
     device_registry = dr.async_get(hass)
     current = set()
@@ -37,6 +44,74 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     _async_remove_stale_devices(hass, entry, current)
     return True
+
+
+async def _async_refresh_buildings(
+    hass: HomeAssistant, entry: ConfigEntry, stored: list[Any]
+) -> list[Any]:
+    """Fetch fresh IPs/tokens from the cloud, falling back to stored data.
+
+    Up to 1.0.5 the data was frozen at setup, so a new device IP (DHCP) or a
+    new home token silently broke the integration until it was re-added.
+    """
+    token = entry.data.get("cloud_token")
+    if not token:
+        return stored
+    try:
+        fresh = await async_fetch_buildings(hass, token, STARTUP_CLOUD_TIMEOUT)
+    except InvalidToken:
+        _LOGGER.warning(
+            "The MySmartWindow access token is no longer valid; using the data "
+            "saved at setup. If devices stop responding, remove and add the "
+            "integration again with a new token"
+        )
+        return stored
+    except CannotConnect:
+        _LOGGER.info("MySmartWindow cloud not reachable; using saved device data")
+        return stored
+
+    if not any(True for _ in iter_windows(fresh)) and any(
+        True for _ in iter_windows(stored)
+    ):
+        _LOGGER.warning("The cloud returned no windows; keeping the saved data")
+        return stored
+
+    if fresh != stored:
+        _LOGGER.info("Device data updated from the MySmartWindow cloud")
+        hass.config_entries.async_update_entry(
+            entry, data={**entry.data, "devices": fresh}
+        )
+    return fresh
+
+
+async def _async_migrate_sensor_unique_ids(
+    hass: HomeAssistant, entry: ConfigEntry, stored: list[Any], fresh: list[Any]
+) -> None:
+    """Move sensor unique ids from ``<ip>-<op>`` to ``<window id>-<op>``.
+
+    The IP can change; the window id does not. Entity ids are preserved.
+    """
+    ip_to_window: dict[str, str | None] = {}
+    for data in (stored, fresh):
+        for _home, _room, window in iter_windows(data):
+            ip = window.get("Ip")
+            if not ip:
+                continue
+            known = ip_to_window.get(ip, window["Id_Window"])
+            # Two windows behind the same IP: ambiguous, leave untouched.
+            ip_to_window[ip] = known if known == window["Id_Window"] else None
+
+    @callback
+    def _migrate(entity: er.RegistryEntry) -> dict[str, Any] | None:
+        if entity.domain != "sensor":
+            return None
+        ip, sep, op = entity.unique_id.rpartition("-")
+        window_id = ip_to_window.get(ip) if sep else None
+        if not window_id:
+            return None
+        return {"new_unique_id": f"{window_id}-{op}"}
+
+    await er.async_migrate_entries(hass, entry.entry_id, _migrate)
 
 
 def _async_remove_stale_devices(

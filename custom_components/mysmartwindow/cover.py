@@ -79,9 +79,7 @@ class MySmartWindowCover(MySmartWindowEntity, CoverEntity):
         return self._attr_current_cover_position == 0
 
     async def _async_command(self, command: str, args: Any = None) -> None:
-        response = await self._async_request(COMMANDS[command]["op"], args)
-        if response is not None and response.get("ack") is False:
-            _LOGGER.warning("%s rejected %s", self._attr_name, command)
+        await self._async_request(COMMANDS[command]["op"], args)
 
     async def async_open_cover(self, **kwargs: Any) -> None:
         """Raise the blind."""

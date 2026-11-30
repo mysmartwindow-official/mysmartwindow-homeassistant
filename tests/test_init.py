@@ -10,7 +10,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.mysmartwindow.const import DOMAIN
+from custom_components.mysmartwindow.const import CLOUD_API_URL, DOMAIN
 
 from .simulator import BEARER, FakeWindow, cloud_buildings
 
@@ -62,8 +62,12 @@ async def test_nested_api_format_is_supported(
     assert len(hass.states.async_entity_ids()) == 7
 
 
-async def test_empty_account(hass: HomeAssistant, fake_window: FakeWindow) -> None:
+async def test_empty_account(
+    hass: HomeAssistant, fake_window: FakeWindow, aioclient_mock
+) -> None:
     """An account without windows loads without entities or errors."""
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(CLOUD_API_URL, json={"Remote_Data": {"Creator_Buildings": []}})
     entry = MockConfigEntry(domain=DOMAIN, data={"cloud_token": "t", "devices": []})
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -125,7 +129,9 @@ async def test_migration_from_1_0_5_registry(
     assert device_registry.async_get(by_name.id) is None
     assert device_registry.async_get(sensor_device.id) is None
     # Entity ids (and therefore user automations) are preserved.
-    assert entity_registry.async_get(old_sensor.entity_id) is not None
+    migrated = entity_registry.async_get(old_sensor.entity_id)
+    assert migrated is not None
+    assert migrated.unique_id == "WIN-EVO-1-4"
     assert hass.states.get("sensor.salon_ventana_sensor_4").state == "22.5"
     assert hass.states.get(old_cover.entity_id) is not None
     window_device = next(
@@ -154,3 +160,16 @@ async def test_bearer_never_logged(
     )
     assert BEARER not in caplog.text
     assert fake_window.requests  # the device was actually contacted
+
+
+async def test_new_device_appears_after_restart(
+    hass: HomeAssistant, fake_window: FakeWindow
+) -> None:
+    """Windows added in the app show up on the next start (no re-install)."""
+    stored = cloud_buildings()
+    stored[0]["Home"]["Rooms"] = stored[0]["Home"]["Rooms"][:1]  # only Salon
+    entry = MockConfigEntry(domain=DOMAIN, data={"cloud_token": "t", "devices": stored})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert "cover.cocina_ventana" in hass.states.async_entity_ids()

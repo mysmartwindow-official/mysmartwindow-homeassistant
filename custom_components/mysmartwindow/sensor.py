@@ -74,8 +74,8 @@ class MySmartWindowSensor(MySmartWindowEntity, SensorEntity):
         )
         window_name = window.get("Name") or DEFAULT_WINDOW_NAME
         self._attr_name = f"{room_name} - {window_name} - {label}"
-        # Kept as in 1.0.x so existing entities are preserved.
-        self._attr_unique_id = f"{self._host}-{self._op}"
+        # Stable across IP changes (migrated from "<ip>-<op>" in 1.0.6).
+        self._attr_unique_id = f"{self._window_id}-{self._op}"
         self._attr_device_class = device_class
         self._attr_native_unit_of_measurement = unit
         if isinstance(sensor.get("Value"), (int, float)):

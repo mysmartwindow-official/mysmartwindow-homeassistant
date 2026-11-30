@@ -34,19 +34,39 @@ class MySmartWindowEntity(Entity):
             model="Smart Window",
         )
 
+    _problem: str | None = None
+
     async def _async_request(
         self, op: int, args: Any = None, *, newline: bool = False
     ) -> dict[str, Any] | None:
-        """Send an operation and keep ``available`` in sync with the reply."""
+        """Send an operation and keep ``available`` in sync with the reply.
+
+        Returns None when the device does not answer or rejects the request
+        (``"ack": false``, e.g. the home token changed).
+        """
         response = await async_send(self._host, self._bearer, op, args, newline=newline)
         if response is None:
-            if self._attr_available:
+            problem: str | None = "offline"
+        elif response.get("ack") is False:
+            problem = "rejected"
+            response = None
+        else:
+            problem = None
+
+        if problem != self._problem:
+            if problem == "offline":
                 _LOGGER.warning(
                     "%s (%s) is not responding", self._attr_name, self._host
                 )
-            self._attr_available = False
-        else:
-            if not self._attr_available:
+            elif problem == "rejected":
+                _LOGGER.warning(
+                    "%s (%s) rejected the request; the home token may have "
+                    "changed. Reload the MySmartWindow integration",
+                    self._attr_name,
+                    self._host,
+                )
+            else:
                 _LOGGER.info("%s (%s) is responding again", self._attr_name, self._host)
-            self._attr_available = True
+            self._problem = problem
+        self._attr_available = problem is None
         return response

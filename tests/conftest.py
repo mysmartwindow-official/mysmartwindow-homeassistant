@@ -6,10 +6,11 @@ from collections.abc import AsyncGenerator
 from unittest.mock import patch
 
 import pytest
+import pytest_socket
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.mysmartwindow.const import DOMAIN
+from custom_components.mysmartwindow.const import CLOUD_API_URL, DOMAIN
 
 from .simulator import FakeWindow, cloud_buildings
 
@@ -23,8 +24,17 @@ def auto_enable_custom_integrations(enable_custom_integrations):
 
 
 @pytest.fixture
-async def fake_window(socket_enabled) -> AsyncGenerator[FakeWindow]:
-    """Start a simulated device and point the integration at it."""
+async def fake_window(socket_enabled, aioclient_mock) -> AsyncGenerator[FakeWindow]:
+    """Start a simulated device and point the integration at it.
+
+    The cloud answers with the same buildings stored in the config entry, so
+    the refresh at startup changes nothing unless a test says otherwise.
+    """
+    aioclient_mock.get(
+        CLOUD_API_URL, json={"Remote_Data": {"Creator_Buildings": cloud_buildings()}}
+    )
+    # Each simulated window has its own loopback IP, like real devices.
+    pytest_socket.socket_allow_hosts(["127.0.0.1", "127.0.0.2"], allow_unix_socket=True)
     window = FakeWindow()
     await window.start()
     with (
