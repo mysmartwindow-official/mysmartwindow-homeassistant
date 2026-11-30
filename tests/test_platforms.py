@@ -133,6 +133,39 @@ async def test_error_reply_is_not_reported_as_token_problem(
     assert hass.states.get(COVER).state == "open"
 
 
+async def test_light_stays_available_when_color_read_is_empty(
+    hass: HomeAssistant,
+    setup_integration: MockConfigEntry,
+    fake_window: FakeWindow,
+    caplog,
+) -> None:
+    """Real devices answer the colour read with b"\\x00" while the LED is on."""
+    fake_window.empty_ops = {68}
+    for seconds in (20, 40, 60):
+        await _poll(hass, seconds)
+        light = hass.states.get(LIGHT)
+        assert light.state == "on"
+        assert light.attributes["rgb_color"] == (0, 0, 255)  # last known colour
+    assert "is not responding" not in caplog.text
+    assert "without data" not in caplog.text
+
+
+async def test_sensor_without_data_is_unavailable_and_logged_once(
+    hass: HomeAssistant,
+    setup_integration: MockConfigEntry,
+    fake_window: FakeWindow,
+    caplog,
+) -> None:
+    """A device that has no such reading answers empty: logged once."""
+    fake_window.empty_ops = {4}
+    await _poll(hass)
+    await _poll(hass, 40)
+    assert hass.states.get(TEMP).state == STATE_UNAVAILABLE
+    assert caplog.text.count("answered operation 4 without data") == 1
+    assert "Temperatura (127.0.0.1) is not responding" not in caplog.text
+    assert hass.states.get(COVER).state == "open"
+
+
 # --- Availability ------------------------------------------------------------
 
 

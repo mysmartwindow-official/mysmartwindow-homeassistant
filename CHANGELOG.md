@@ -16,6 +16,10 @@
   available and unavailable. Requests to the same device are now sent one at
   a time, and polling of a device that stopped answering pauses for 10
   seconds (commands are still sent).
+- The LED light kept switching between available and unavailable on devices
+  that answer the colour read with an empty reply while the LED is on. The
+  light now keeps its last known colour. An empty reply to a sensor read is
+  logged once as "answered without data" instead of "not responding".
 - An error reply from the device (`{"error": ..., "ack": false}`) was reported
   as a changed home token. It is now logged as an operation error.
 
@@ -48,6 +52,6 @@
 - The home token is no longer written to the logs.
 
 ### Development
-- 62 automated tests (99% coverage) with a simulated device, run on every
+- 65 automated tests (99% coverage) with a simulated device, run on every
   push; tested on Home Assistant 2025.1 and 2026.10.
 - HACS validation now checks the correct category.

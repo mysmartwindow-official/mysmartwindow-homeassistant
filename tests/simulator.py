@@ -36,6 +36,9 @@ class FakeWindow:
     # Operations the device answers with an error, like real devices do for
     # undocumented ops: {"error": "Error Code ", "ack": false}.
     error_ops: set[int] = field(default_factory=set)
+    # Operations answered with a bare NUL byte, as some real devices do for
+    # readings they do not have (e.g. LED colour, missing sensors).
+    empty_ops: set[int] = field(default_factory=set)
     delay: float = 0.0  # seconds before replying
     connections: int = 0  # open connections right now
     peak_connections: int = 0
@@ -78,6 +81,10 @@ class FakeWindow:
             self.requests.append(msg)
             if self.delay:
                 await asyncio.sleep(self.delay)
+            if msg.get("op") in self.empty_ops:
+                writer.write(b"\x00")
+                await writer.drain()
+                return
             writer.write(json.dumps(self._reply(msg)).encode() + b"\x00")
             await writer.drain()
         except (asyncio.CancelledError, ConnectionError):

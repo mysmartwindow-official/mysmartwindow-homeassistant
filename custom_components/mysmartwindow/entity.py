@@ -43,6 +43,7 @@ class MySmartWindowEntity(Entity):
         *,
         newline: bool = False,
         poll: bool = False,
+        track: bool = True,
     ) -> dict[str, Any] | None:
         """Send an operation and keep ``available`` in sync with the reply.
 
@@ -50,18 +51,27 @@ class MySmartWindowEntity(Entity):
         (``{"ack": false}``, e.g. the home token changed) or answers with an
         error (``{"error": ..., "ack": false}``, e.g. unsupported operation).
         ``poll=True`` marks periodic reads, which are skipped while the device
-        is offline.
+        is offline. ``track=False`` is for secondary reads (e.g. the LED
+        colour) whose failure must not change availability or log anything.
         """
         response = await async_send(
             self._host, self._bearer, op, args, newline=newline, poll=poll
         )
+        if not track:
+            if not response or response.get("ack") is False:
+                return None
+            return response
         if response is None:
             problem: str | None = "offline"
+        elif not response:
+            problem = "empty"
         elif response.get("ack") is False:
             problem = "error" if "error" in response else "rejected"
             response = None
         else:
             problem = None
+        if problem == "empty":
+            response = None
 
         if problem != self._problem:
             if problem == "offline":
@@ -74,6 +84,13 @@ class MySmartWindowEntity(Entity):
                     "changed. Reload the MySmartWindow integration",
                     self._attr_name,
                     self._host,
+                )
+            elif problem == "empty":
+                _LOGGER.warning(
+                    "%s (%s) answered operation %s without data",
+                    self._attr_name,
+                    self._host,
+                    op,
                 )
             elif problem == "error":
                 _LOGGER.warning(

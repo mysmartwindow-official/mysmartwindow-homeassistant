@@ -52,9 +52,15 @@ async def test_silent_device_times_out(fake_window: FakeWindow) -> None:
 
 
 async def test_garbage_reply(fake_window: FakeWindow) -> None:
-    """A reply that is not JSON is reported as no reply."""
+    """A reply that is not JSON is an empty answer, not a missing device."""
     fake_window.mode = "garbage"
-    assert await async_send("127.0.0.1", BEARER, 4) is None
+    assert await async_send("127.0.0.1", BEARER, 4) == {}
+    fake_window.mode = "ok"
+    fake_window.empty_ops = {68}
+    with patch.object(protocol, "OFFLINE_BACKOFF", 60):
+        assert await async_send("127.0.0.1", BEARER, 68, poll=True) == {}
+        # The device answered: no back-off.
+        assert await async_send("127.0.0.1", BEARER, 4, poll=True) is not None
 
 
 async def test_unreachable_device(socket_enabled, caplog) -> None:

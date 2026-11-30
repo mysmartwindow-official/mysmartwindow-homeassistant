@@ -72,9 +72,11 @@ async def async_send(
 ) -> dict[str, Any] | None:
     """Send one operation to a device and return its parsed reply.
 
-    Returns None when the device cannot be reached, does not answer in time
-    or answers something that is not a JSON object. With ``poll=True`` the
-    request is skipped (None) while the device is in back-off after a failure.
+    Returns None when the device cannot be reached or does not answer in
+    time, and an empty dict when it answers something that is not a JSON
+    object (real devices reply ``b"\\x00"`` to some reads). With
+    ``poll=True`` the request is skipped (None) while the device is in
+    back-off after a failure.
     """
     if poll and _in_backoff(host):
         return None
@@ -102,7 +104,8 @@ async def _async_exchange(
 ) -> tuple[dict[str, Any] | None, bool]:
     """Open a connection, send one message and read one reply.
 
-    Returns the parsed reply (or None) and whether the device answered at all.
+    Returns the parsed reply ({} if it is not JSON, None if there was no
+    reply) and whether the device answered at all.
     """
     message: dict[str, Any] = {"bearer": bearer, "type": "plain", "op": op}
     if args is not None:
@@ -131,6 +134,6 @@ async def _async_exchange(
     response = parse_response(raw)
     if response is None:
         _LOGGER.debug("op %s to %s: unexpected reply %r", op, host, raw[:200])
-    else:
-        _LOGGER.debug("op %s to %s: %s", op, host, response)
+        return {}, True
+    _LOGGER.debug("op %s to %s: %s", op, host, response)
     return response, True
