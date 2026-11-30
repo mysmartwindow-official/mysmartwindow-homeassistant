@@ -5,7 +5,7 @@
 ### Fixed
 - The tilt-and-turn window state was never read from the device.
 - Integration stopped working after a device IP or the home token changed
-  (reported in issues #1 and #2): device data is now refreshed from the cloud
+  (reported in issues #1 and #2 of the original IoTFenster/MySmartWindow repository): device data is now refreshed from the cloud
   at every start, falling back to the saved data if the cloud is unreachable.
 - Blind position showed a wrong value right after setting it.
 - Sensors crashed on connection errors.

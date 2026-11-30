@@ -1,12 +1,14 @@
 {
   "domain": "mysmartwindow",
   "name": "MySmartWindow",
-  "codeowners": ["@IoTFenster"],
+  "codeowners": [
+    "@davidiotfenster-dev"
+  ],
   "config_flow": true,
-  "documentation": "https://github.com/IoTFenster/MySmartWindow",
+  "documentation": "https://github.com/mysmartwindow-official/mysmartwindow-homeassistant",
   "integration_type": "hub",
   "iot_class": "local_polling",
-  "issue_tracker": "https://github.com/IoTFenster/MySmartWindow/issues",
+  "issue_tracker": "https://github.com/mysmartwindow-official/mysmartwindow-homeassistant/issues",
   "requirements": [],
   "version": "1.0.6"
 }

@@ -52,6 +52,17 @@ Device IPs and credentials are refreshed from the cloud every time Home
 Assistant starts or the integration is reloaded, so IP changes and new devices
 are picked up automatically.
 
+## Moving from the old repository
+
+This is the maintained continuation of `IoTFenster/MySmartWindow`, which is no
+longer maintained. The integration keeps the same internal name
+(`mysmartwindow`), so your configuration, entities and automations are kept:
+
+1. In HACS, remove the old **MySmartWindow** repository (do not delete the
+   integration from Settings → Devices & services).
+2. Add this repository (HACS → ⋮ → Custom repositories → category
+   Integration), download it and restart Home Assistant.
+
 ## Troubleshooting
 
 - **Entities are "unavailable"**: the device is not answering. Check that it is
