@@ -37,18 +37,28 @@ class MySmartWindowEntity(Entity):
     _problem: str | None = None
 
     async def _async_request(
-        self, op: int, args: Any = None, *, newline: bool = False
+        self,
+        op: int,
+        args: Any = None,
+        *,
+        newline: bool = False,
+        poll: bool = False,
     ) -> dict[str, Any] | None:
         """Send an operation and keep ``available`` in sync with the reply.
 
-        Returns None when the device does not answer or rejects the request
-        (``"ack": false``, e.g. the home token changed).
+        Returns None when the device does not answer, rejects the request
+        (``{"ack": false}``, e.g. the home token changed) or answers with an
+        error (``{"error": ..., "ack": false}``, e.g. unsupported operation).
+        ``poll=True`` marks periodic reads, which are skipped while the device
+        is offline.
         """
-        response = await async_send(self._host, self._bearer, op, args, newline=newline)
+        response = await async_send(
+            self._host, self._bearer, op, args, newline=newline, poll=poll
+        )
         if response is None:
             problem: str | None = "offline"
         elif response.get("ack") is False:
-            problem = "rejected"
+            problem = "error" if "error" in response else "rejected"
             response = None
         else:
             problem = None
@@ -64,6 +74,13 @@ class MySmartWindowEntity(Entity):
                     "changed. Reload the MySmartWindow integration",
                     self._attr_name,
                     self._host,
+                )
+            elif problem == "error":
+                _LOGGER.warning(
+                    "%s (%s) answered operation %s with an error",
+                    self._attr_name,
+                    self._host,
+                    op,
                 )
             else:
                 _LOGGER.info("%s (%s) is responding again", self._attr_name, self._host)

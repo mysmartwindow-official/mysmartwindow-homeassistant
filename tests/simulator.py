@@ -33,6 +33,12 @@ class FakeWindow:
         }
     )
     mode: str = "ok"  # ok | silent | garbage | reject
+    # Operations the device answers with an error, like real devices do for
+    # undocumented ops: {"error": "Error Code ", "ack": false}.
+    error_ops: set[int] = field(default_factory=set)
+    delay: float = 0.0  # seconds before replying
+    connections: int = 0  # open connections right now
+    peak_connections: int = 0
     requests: list[dict[str, Any]] = field(default_factory=list)
     raw: list[bytes] = field(default_factory=list)
     server: asyncio.Server | None = None
@@ -56,6 +62,8 @@ class FakeWindow:
     async def _handle(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
+        self.connections += 1
+        self.peak_connections = max(self.peak_connections, self.connections)
         try:
             data = await reader.read(1024)
             self.raw.append(data)
@@ -68,11 +76,14 @@ class FakeWindow:
                 return
             msg = json.loads(data.decode().strip())
             self.requests.append(msg)
+            if self.delay:
+                await asyncio.sleep(self.delay)
             writer.write(json.dumps(self._reply(msg)).encode() + b"\x00")
             await writer.drain()
         except (asyncio.CancelledError, ConnectionError):
             pass
         finally:
+            self.connections -= 1
             writer.close()
 
     def _reply(self, msg: dict[str, Any]) -> dict[str, Any]:
@@ -80,6 +91,8 @@ class FakeWindow:
             return {"ack": False}
         op = msg["op"]
         args = msg.get("args")
+        if op in self.error_ops:
+            return {"error": "Error Code ", "ack": False}
         if op == 7:
             self.state[6] = 0
         elif op == 8:

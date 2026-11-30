@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
+from unittest.mock import patch
 
+from custom_components.mysmartwindow import protocol
 from custom_components.mysmartwindow.protocol import async_send, parse_response
 
 from .simulator import BEARER, FakeWindow
@@ -59,3 +62,65 @@ async def test_unreachable_device(socket_enabled, caplog) -> None:
     caplog.set_level(logging.DEBUG)
     assert await async_send("127.0.0.1", BEARER, 4, port=1) is None
     assert BEARER not in caplog.text
+
+
+async def test_one_connection_at_a_time_per_device(fake_window: FakeWindow) -> None:
+    """Requests to the same IP never overlap: devices only take one connection."""
+    fake_window.delay = 0.05
+    replies = await asyncio.gather(
+        *(async_send("127.0.0.1", BEARER, op, poll=True) for op in (4, 5, 58, 6, 66))
+    )
+    assert all(reply is not None for reply in replies)
+    assert fake_window.peak_connections == 1
+    assert sorted(fake_window.ops()) == [4, 5, 6, 58, 66]
+
+
+async def test_different_devices_are_not_serialised(fake_window: FakeWindow) -> None:
+    """Two devices (two IPs) are queried in parallel."""
+    fake_window.delay = 0.1
+    await asyncio.gather(
+        async_send("127.0.0.1", BEARER, 4), async_send("127.0.0.2", BEARER, 4)
+    )
+    assert fake_window.peak_connections == 2
+
+
+async def test_polling_backs_off_after_failure(fake_window: FakeWindow) -> None:
+    """After a failure, polls are skipped for a while; commands are still sent."""
+    fake_window.mode = "silent"
+    with patch.object(protocol, "OFFLINE_BACKOFF", 60):
+        assert await async_send("127.0.0.1", BEARER, 4, poll=True) is None
+        fake_window.mode = "ok"
+        sent = len(fake_window.raw)
+
+        # Poll skipped without opening a connection.
+        assert await async_send("127.0.0.1", BEARER, 4, poll=True) is None
+        assert len(fake_window.raw) == sent
+        # Another device is not affected.
+        assert await async_send("127.0.0.2", BEARER, 4, poll=True) is not None
+
+        # A command goes through and, once answered, polling resumes.
+        assert await async_send("127.0.0.1", BEARER, 7) == {"ack": True}
+        assert await async_send("127.0.0.1", BEARER, 4, poll=True) is not None
+
+
+async def test_queued_polls_skip_when_device_fails(fake_window: FakeWindow) -> None:
+    """Polls waiting behind a failed request do not each wait for a timeout."""
+    fake_window.mode = "silent"
+    with patch.object(protocol, "OFFLINE_BACKOFF", 60):
+        replies = await asyncio.gather(
+            *(async_send("127.0.0.1", BEARER, op, poll=True) for op in (4, 5, 58))
+        )
+    assert replies == [None, None, None]
+    # Only the first one reached the device.
+    assert len(fake_window.raw) == 1
+
+
+async def test_error_reply_is_returned(fake_window: FakeWindow) -> None:
+    """An error reply is returned as is and does not trigger the back-off."""
+    fake_window.error_ops = {605}
+    with patch.object(protocol, "OFFLINE_BACKOFF", 60):
+        assert await async_send("127.0.0.1", BEARER, 605, poll=True) == {
+            "error": "Error Code ",
+            "ack": False,
+        }
+        assert await async_send("127.0.0.1", BEARER, 4, poll=True) is not None

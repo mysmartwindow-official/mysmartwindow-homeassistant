@@ -117,6 +117,22 @@ async def test_rejected_command_is_logged(
     assert hass.states.get(COVER).state == STATE_UNAVAILABLE
 
 
+async def test_error_reply_is_not_reported_as_token_problem(
+    hass: HomeAssistant,
+    setup_integration: MockConfigEntry,
+    fake_window: FakeWindow,
+    caplog,
+) -> None:
+    """{"error": ..., "ack": false} is an operation error, not a rejected token."""
+    fake_window.error_ops = {4}
+    await _poll(hass)
+    assert hass.states.get(TEMP).state == STATE_UNAVAILABLE
+    assert "answered operation 4 with an error" in caplog.text
+    assert "home token may have changed" not in caplog.text
+    # Other entities of the same device keep working.
+    assert hass.states.get(COVER).state == "open"
+
+
 # --- Availability ------------------------------------------------------------
 
 
@@ -285,6 +301,36 @@ async def test_light_bad_color_reply(
     fake_window.state[66] = 0
     await _poll(hass, 60)
     assert hass.states.get(LIGHT).state == "off"
+
+
+async def test_only_supported_readings_become_sensors(
+    hass: HomeAssistant, fake_window: FakeWindow, aioclient_mock
+) -> None:
+    """Ops covered by other entities or unsupported are not polled as sensors."""
+    from .simulator import cloud_buildings
+
+    data = cloud_buildings()
+    data[0]["Home"]["Rooms"][0]["Windows"][0]["Sensors"] = [
+        {"Op": op, "Value": 0}
+        for op in (2, "4", 6, 55, 66, 68, 74, 503, 505, 605, 606, 612, 613)
+    ]
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(
+        "https://www.mysmartwindow.com:33332/hope/v3/users/buildings",
+        json={"Remote_Data": {"Creator_Buildings": data}},
+    )
+    entry = MockConfigEntry(
+        domain="mysmartwindow", data={"cloud_token": "t", "devices": data}
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert sorted(hass.states.async_entity_ids("sensor")) == [
+        "sensor.salon_ventana_apertura",
+        "sensor.salon_ventana_temperatura",
+    ]
+    polled = set(fake_window.ops())
+    assert not polled & {74, 503, 505, 605, 606, 612, 613}
 
 
 async def test_sensor_without_op_is_skipped(

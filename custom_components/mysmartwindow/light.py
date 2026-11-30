@@ -94,13 +94,13 @@ class MySmartLight(MySmartWindowEntity, LightEntity):
 
     async def async_update(self) -> None:
         """Read the LED state and colour."""
-        response = await self._async_request(COMMANDS["LED STATE"]["op"])
+        response = await self._async_request(COMMANDS["LED STATE"]["op"], poll=True)
         if response is None or "value" not in response:
             return
         self._attr_is_on = bool(response["value"])
         if not self._attr_is_on:
             return
-        color = await self._async_request(COMMANDS["LED COLOR STATE"]["op"])
+        color = await self._async_request(COMMANDS["LED COLOR STATE"]["op"], poll=True)
         if color is None:
             return
         try:

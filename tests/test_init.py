@@ -144,6 +144,50 @@ async def test_migration_from_1_0_5_registry(
     assert entity_registry.async_get(old_sensor.entity_id).device_id == window_device.id
 
 
+async def test_unsupported_sensors_are_removed(
+    hass: HomeAssistant, config_entry: MockConfigEntry, fake_window: FakeWindow
+) -> None:
+    """Sensors of ops no longer polled are removed; supported ones keep their id."""
+    config_entry.add_to_hass(hass)
+    entity_registry = er.async_get(hass)
+    kept = entity_registry.async_get_or_create(
+        "sensor",
+        DOMAIN,
+        "WIN-EVO-1-4",
+        config_entry=config_entry,
+        suggested_object_id="my_temperature",
+    )
+    for unique_id in ("WIN-EVO-1-6", "WIN-EVO-1-605", "127.0.0.1-68"):
+        entity_registry.async_get_or_create(
+            "sensor", DOMAIN, unique_id, config_entry=config_entry
+        )
+
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    sensors = sorted(
+        e.unique_id
+        for e in er.async_entries_for_config_entry(
+            entity_registry, config_entry.entry_id
+        )
+        if e.domain == "sensor"
+    )
+    assert sensors == ["WIN-EVO-1-4", "WIN-EVO-1-5", "WIN-EVO-1-58"]
+    assert entity_registry.async_get(kept.entity_id) is not None
+    assert hass.states.get("sensor.my_temperature").state == "22.5"
+
+
+async def test_unload_resets_protocol_state(
+    hass: HomeAssistant, setup_integration: MockConfigEntry
+) -> None:
+    """Unloading forgets per-device locks and back-off."""
+    from custom_components.mysmartwindow import protocol
+
+    assert protocol._locks
+    assert await hass.config_entries.async_unload(setup_integration.entry_id)
+    assert not protocol._locks
+
+
 async def test_bearer_never_logged(
     hass: HomeAssistant,
     config_entry: MockConfigEntry,
