@@ -20,6 +20,8 @@ class MySmartWindowConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Handle a config flow for MySmartWindow."""
 
     VERSION = 1
+    # 1.2: sensors of operations outside SENSOR_OPS are disabled (not polled).
+    MINOR_VERSION = 2
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None

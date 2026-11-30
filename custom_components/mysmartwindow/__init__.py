@@ -24,7 +24,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     buildings = await _async_refresh_buildings(hass, entry, stored)
 
     await _async_migrate_sensor_unique_ids(hass, entry, stored, buildings)
-    _async_remove_unsupported_sensors(hass, entry)
 
     windows = list(iter_windows(buildings))
     _LOGGER.debug("Setting up %d windows", len(windows))
@@ -116,28 +115,6 @@ async def _async_migrate_sensor_unique_ids(
     await er.async_migrate_entries(hass, entry.entry_id, _migrate)
 
 
-@callback
-def _async_remove_unsupported_sensors(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Remove sensors of operations that are no longer polled.
-
-    Up to 1.0.6 every operation listed by the cloud became a sensor, including
-    ones covered by other entities (blind position, window and LED state) and
-    undocumented ones that devices answer with an error. Polling them all
-    overloaded the devices.
-    """
-    entity_registry = er.async_get(hass)
-    removed = 0
-    for entity in er.async_entries_for_config_entry(entity_registry, entry.entry_id):
-        if entity.domain != "sensor":
-            continue
-        _, sep, op = entity.unique_id.rpartition("-")
-        if sep and op.isdigit() and int(op) not in SENSOR_OPS:
-            entity_registry.async_remove(entity.entity_id)
-            removed += 1
-    if removed:
-        _LOGGER.info("Removed %d sensors of unsupported operations", removed)
-
-
 def _async_remove_stale_devices(
     hass: HomeAssistant, entry: ConfigEntry, current: set[tuple[str, str]]
 ) -> None:
@@ -153,6 +130,45 @@ def _async_remove_stale_devices(
             continue
         _LOGGER.debug("Removing stale device %s", device.name)
         device_registry.async_remove_device(device.id)
+
+
+async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Migrate old config entries."""
+    if entry.version > 1:
+        return False
+    if entry.minor_version < 2:
+        _async_disable_extra_sensors(hass, entry)
+        hass.config_entries.async_update_entry(entry, minor_version=2)
+    return True
+
+
+@callback
+def _async_disable_extra_sensors(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Disable (not remove) sensors of operations that are no longer polled.
+
+    Up to 1.0.6 every operation listed by the cloud was polled as a sensor,
+    including ones already shown by other entities (blind position, window
+    and LED state) and undocumented ones that answer nothing useful. Polling
+    them all overloaded the devices. They are disabled once, keeping their
+    entity id and history; users can enable them again and they stay enabled.
+    """
+    entity_registry = er.async_get(hass)
+    disabled = 0
+    for entity in er.async_entries_for_config_entry(entity_registry, entry.entry_id):
+        if entity.domain != "sensor" or entity.disabled_by is not None:
+            continue
+        _, sep, op = entity.unique_id.rpartition("-")
+        if sep and op.isdigit() and int(op) not in SENSOR_OPS:
+            entity_registry.async_update_entity(
+                entity.entity_id, disabled_by=er.RegistryEntryDisabler.INTEGRATION
+            )
+            disabled += 1
+    if disabled:
+        _LOGGER.info(
+            "Disabled %d sensors that duplicate other entities or are not "
+            "documented; they can be enabled again in the entity settings",
+            disabled,
+        )
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

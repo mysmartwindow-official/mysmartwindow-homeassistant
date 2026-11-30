@@ -23,12 +23,13 @@
 - Entities become unavailable when the device stops answering or rejects the
   request, with a single log message (no more errors every 15 seconds).
 - Device requests time out after 4 seconds to connect and 4 seconds to read.
-- Only documented readings become sensors: opening (2), temperature (4),
-  humidity (5), CO₂ (58), VOC (59), IAQ (71) and pressure (72). Readings
-  already shown by other entities (blind position 6, window state 55, LED
-  state 66 and colour 68) and undocumented operations (74, 503, 505, 605-613)
-  are no longer polled, and their sensors are removed from existing
-  installations.
+- Only documented readings are polled as sensors by default: opening (2),
+  temperature (4), humidity (5), CO₂ (58), VOC (59), IAQ (71) and pressure
+  (72). Sensors of readings already shown by other entities (blind position 6,
+  window state 55, LED state 66 and colour 68) and of undocumented operations
+  (74, 503, 505, 605-613) are now disabled: nothing is deleted, they keep
+  their entity id and history, and they can be enabled again in the entity
+  settings (they stay enabled after that).
 - Temperature, humidity and CO₂ sensors have units and device classes, so
   Home Assistant keeps their history and statistics. Sensor names are now
   descriptive (e.g. "Temperatura" instead of "Sensor 4").

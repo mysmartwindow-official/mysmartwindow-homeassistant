@@ -303,16 +303,17 @@ async def test_light_bad_color_reply(
     assert hass.states.get(LIGHT).state == "off"
 
 
-async def test_only_supported_readings_become_sensors(
+async def test_extra_readings_are_created_disabled(
     hass: HomeAssistant, fake_window: FakeWindow, aioclient_mock
 ) -> None:
-    """Ops covered by other entities or unsupported are not polled as sensors."""
+    """Ops shown by other entities or undocumented exist but are not polled."""
+    from homeassistant.helpers import entity_registry as er
+
     from .simulator import cloud_buildings
 
     data = cloud_buildings()
     data[0]["Home"]["Rooms"][0]["Windows"][0]["Sensors"] = [
-        {"Op": op, "Value": 0}
-        for op in (2, "4", 6, 55, 66, 68, 74, 503, 505, 605, 606, 612, 613)
+        {"Op": op, "Value": 0} for op in (2, "4", 6, 55, 66, 68, 74, 503, 605, 613)
     ]
     aioclient_mock.clear_requests()
     aioclient_mock.get(
@@ -320,17 +321,39 @@ async def test_only_supported_readings_become_sensors(
         json={"Remote_Data": {"Creator_Buildings": data}},
     )
     entry = MockConfigEntry(
-        domain="mysmartwindow", data={"cloud_token": "t", "devices": data}
+        domain="mysmartwindow",
+        data={"cloud_token": "t", "devices": data},
+        minor_version=2,
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
+
     assert sorted(hass.states.async_entity_ids("sensor")) == [
         "sensor.salon_ventana_apertura",
         "sensor.salon_ventana_temperatura",
     ]
-    polled = set(fake_window.ops())
-    assert not polled & {74, 503, 505, 605, 606, 612, 613}
+    registry = er.async_get(hass)
+    sensors = {
+        e.entity_id: e.disabled_by
+        for e in er.async_entries_for_config_entry(registry, entry.entry_id)
+        if e.domain == "sensor"
+    }
+    disabled = er.RegistryEntryDisabler.INTEGRATION
+    assert sensors == {
+        "sensor.salon_ventana_apertura": None,
+        "sensor.salon_ventana_temperatura": None,
+        "sensor.salon_ventana_posicion_persiana": disabled,
+        "sensor.salon_ventana_estado_ventana": disabled,
+        "sensor.salon_ventana_estado_led": disabled,
+        "sensor.salon_ventana_color_led": disabled,
+        "sensor.salon_ventana_micro_apertura": disabled,
+        "sensor.salon_ventana_sensor_503": disabled,
+        "sensor.salon_ventana_sensor_605": disabled,
+        "sensor.salon_ventana_sensor_613": disabled,
+    }
+    await _poll(hass)
+    assert not set(fake_window.ops()) & {74, 503, 605, 613}
 
 
 async def test_sensor_without_op_is_skipped(

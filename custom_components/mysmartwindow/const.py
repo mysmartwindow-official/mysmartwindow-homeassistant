@@ -57,10 +57,11 @@ COMMANDS = {
     "OP_SENSORS": {"op": 62},
 }
 
-# Readings exposed as sensors. The cloud also lists operations that are already
-# covered by other entities (6 blind position, 55 window state, 66/68 LED state
-# and colour) and undocumented ones (74, 503, 505, 605-613) that devices answer
-# with an error; those are not polled.
+# Readings enabled (polled) as sensors. The cloud also lists operations that are
+# already shown by other entities (6 blind position, 55 window state, 66/68 LED
+# state and colour) and undocumented ones (74, 503, 505, 605-613, which real
+# devices answer with an empty reply or an error). Those sensors are created
+# disabled: they are not polled unless the user enables them.
 SENSOR_OPS = (2, 4, 5, 58, 59, 71, 72)
 
 # Blind position as reported/accepted by the device: 0 = open, 120 = closed.
