@@ -108,7 +108,7 @@ class MySmartWindowCover(MySmartWindowEntity, CoverEntity):
 
     async def async_update(self) -> None:
         """Read the blind position."""
-        response = await self._async_request(COMMANDS["BLIND STATE"]["op"])
+        response = await self._async_request(COMMANDS["BLIND STATE"]["op"], poll=True)
         if response is None:
             return
         position = device_to_ha(response.get("value"))

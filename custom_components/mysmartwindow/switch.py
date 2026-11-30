@@ -59,7 +59,7 @@ class MySmartWindowSwitch(MySmartWindowEntity, SwitchEntity):
 
     async def async_update(self) -> None:
         """Read whether the window is open."""
-        response = await self._async_request(COMMANDS["WINDOW STATE"]["op"])
+        response = await self._async_request(COMMANDS["WINDOW STATE"]["op"], poll=True)
         if response is None or "value" not in response:
             return
         self._attr_is_on = bool(response["value"])

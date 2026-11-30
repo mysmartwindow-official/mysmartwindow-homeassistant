@@ -10,6 +10,7 @@ import pytest_socket
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.mysmartwindow import protocol
 from custom_components.mysmartwindow.const import CLOUD_API_URL, DOMAIN
 
 from .simulator import FakeWindow, cloud_buildings
@@ -21,6 +22,14 @@ pytest_plugins = ["pytest_homeassistant_custom_component"]
 def auto_enable_custom_integrations(enable_custom_integrations):
     """Enable loading custom integrations in every test."""
     return
+
+
+@pytest.fixture(autouse=True)
+def reset_protocol_state():
+    """Each test starts without per-IP locks or back-off."""
+    protocol.reset_state()
+    yield
+    protocol.reset_state()
 
 
 @pytest.fixture
@@ -41,6 +50,9 @@ async def fake_window(socket_enabled, aioclient_mock) -> AsyncGenerator[FakeWind
         patch("custom_components.mysmartwindow.protocol.SOCKET_PORT", window.port),
         patch("custom_components.mysmartwindow.protocol.CONNECT_TIMEOUT", 1),
         patch("custom_components.mysmartwindow.protocol.READ_TIMEOUT", 1),
+        patch("custom_components.mysmartwindow.protocol.REQUEST_GAP", 0),
+        # Tests of the back-off set it explicitly.
+        patch("custom_components.mysmartwindow.protocol.OFFLINE_BACKOFF", 0),
     ):
         yield window
     await window.stop()
