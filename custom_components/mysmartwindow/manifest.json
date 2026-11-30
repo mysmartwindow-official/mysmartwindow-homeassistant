@@ -3,9 +3,10 @@
   "name": "MySmartWindow",
   "codeowners": ["@IoTFenster"],
   "config_flow": true,
-  "dependencies": ["network"],
   "documentation": "https://github.com/IoTFenster/MySmartWindow",
+  "integration_type": "hub",
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/IoTFenster/MySmartWindow/issues",
-  "version": "1.0.4"
+  "requirements": [],
+  "version": "1.0.6"
 }

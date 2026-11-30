@@ -1,13 +1,26 @@
+"""Constants for the MySmartWindow integration."""
+
 DOMAIN = "mysmartwindow"
 
-# URLs de la API en la nube
+# Cloud API (only used during setup to fetch buildings, rooms and windows).
 CLOUD_API_URL = "https://www.mysmartwindow.com:33332/hope/v3/users/buildings"
+CLOUD_TIMEOUT = 60  # seconds
 
-# Configuración de la API
-POLLING_INTERVAL = 15  # En segundos
-HEADERS = {"Content-Type": "application/json"}
+# Local API: plain JSON over TCP to the device IP (documented port 443).
+SOCKET_PORT = 443
+CONNECT_TIMEOUT = 10  # seconds
+READ_TIMEOUT = 10  # seconds
+READ_LIMIT = 1024  # bytes
 
-# Códigos de operación para los dispositivos
+POLLING_INTERVAL = 15  # seconds
+
+PLATFORMS = ["cover", "sensor", "light", "switch"]
+
+# Service codes reported by the cloud for each window.
+SERVICE_OSCILO = "S5"  # tilt-and-turn window motor
+SERVICE_LED = "S9"
+
+# Operation codes (see MySmartWindow IOT API training pages).
 COMMANDS = {
     "LED ON": {"op": 60},
     "LED OFF": {"op": 61},
@@ -30,8 +43,8 @@ COMMANDS = {
     "VOC": {"op": 59},
     "IAQ": {"op": 71},
     "BAROMETRO": {"op": 72},
-    "OP_SENSORS": {"op": 62}
+    "OP_SENSORS": {"op": 62},
 }
 
-# Puerto para comunicación por socket (si aplica)
-SOCKET_PORT = 443
+# Blind position as reported/accepted by the device: 0 = open, 120 = closed.
+BLIND_DEVICE_MAX = 120

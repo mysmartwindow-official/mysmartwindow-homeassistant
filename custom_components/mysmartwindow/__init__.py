@@ -1,54 +1,61 @@
+"""The MySmartWindow integration."""
+
+from __future__ import annotations
+
 import logging
-import os
-import yaml
+
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.device_registry import async_get as async_get_device_registry
-from homeassistant.helpers.entity_registry import async_get as async_get_entity_registry
+from homeassistant.helpers import device_registry as dr
 
-from .const import DOMAIN
+from .const import DOMAIN, PLATFORMS
+from .helpers import iter_windows, window_title
 
 _LOGGER = logging.getLogger(__name__)
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
-    """Configurar la integración y registrar los dispositivos correctamente."""
-    hass.data.setdefault(DOMAIN, {})
 
-    # Guardamos los dispositivos en hass.data
-    devices = entry.data.get("devices", [])
-    hass.data[DOMAIN]["devices"] = devices
-    _LOGGER.info("Dispositivos cargados en hass.data: %s", devices)
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Set up MySmartWindow from a config entry."""
+    buildings = entry.data.get("devices", [])
+    windows = list(iter_windows(buildings))
+    _LOGGER.debug("Loaded %d windows from the config entry", len(windows))
 
-    device_registry = async_get_device_registry(hass)
+    device_registry = dr.async_get(hass)
+    current = set()
+    for _home, room_name, window in windows:
+        window_id = window["Id_Window"]
+        current.add((DOMAIN, window_id))
+        device_registry.async_get_or_create(
+            config_entry_id=entry.entry_id,
+            identifiers={(DOMAIN, window_id)},
+            manufacturer="MySmartWindow",
+            model="Smart Window",
+            name=window_title(room_name, window),
+        )
 
-    # Registrar cada dispositivo en el sistema de dispositivos de HA
-    for building in devices:
-        home = building.get("Home", {})
-        rooms = home.get("Rooms", [])
-        for room in rooms:
-            windows = room.get("Windows", []) or []
-            for window in windows:
-                window_id = window.get("Id_Window")
-                if not window_id:
-                    continue
-                device_registry.async_get_or_create(
-                    config_entry_id=entry.entry_id,
-                    identifiers={(DOMAIN, window_id)},
-                    manufacturer="MySmartWindow",
-                    model="Smart Cover",
-                    name=f"{room.get('Name', 'Sala Desconocida')} - {window.get('Name', 'Ventana Desconocida')}",
-                    sw_version="1.0",
-                )
-                
-    await hass.config_entries.async_forward_entry_setups(entry, ["cover", "sensor", "light", "switch"])
-    
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    _async_remove_stale_devices(hass, entry, current)
     return True
-    
-async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry):
-    """Desinstalar la integración."""
-    _LOGGER.info("Desinstalando integración MySmartWindow")
-    
-    if DOMAIN in hass.data:
-        hass.data.pop(DOMAIN)
-    
-    return await hass.config_entries.async_unload_platforms(entry, ["cover", "sensor", "light", "switch"])
+
+
+def _async_remove_stale_devices(
+    hass: HomeAssistant, entry: ConfigEntry, current: set[tuple[str, str]]
+) -> None:
+    """Remove devices that older versions created by name or by IP-op.
+
+    Up to 1.0.5 the platforms also registered one device per window name and
+    one device per sensor. Entities now attach to the window device, so those
+    leftovers are empty and can be removed.
+    """
+    device_registry = dr.async_get(hass)
+    for device in dr.async_entries_for_config_entry(device_registry, entry.entry_id):
+        if device.identifiers & current:
+            continue
+        _LOGGER.debug("Removing stale device %s", device.name)
+        device_registry.async_remove_device(device.id)
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Unload a config entry."""
+    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)

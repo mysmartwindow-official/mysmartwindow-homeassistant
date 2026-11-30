@@ -1,0 +1,18 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect MySmartWindow",
+        "description": "Enter the access token obtained as described in the MySmartWindow developer guide (MySmartWindow app → Integración → Generar). Home Assistant and your windows must be on the same local network.",
+        "data": {
+          "cloud_token": "Access token"
+        }
+      }
+    },
+    "error": {
+      "invalid_token": "The access token was rejected. Generate a new one and try again.",
+      "cannot_connect": "Could not reach the MySmartWindow cloud. Check your internet connection and try again.",
+      "unknown": "Unexpected error. Check the Home Assistant logs."
+    }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Conectar MySmartWindow",
+        "description": "Introduce el token de acceso obtenido según la guía para desarrolladores de MySmartWindow (app MySmartWindow → Integración → Generar). Home Assistant y tus ventanas deben estar en la misma red local.",
+        "data": {
+          "cloud_token": "Token de acceso"
+        }
+      }
+    },
+    "error": {
+      "invalid_token": "El token de acceso ha sido rechazado. Genera uno nuevo e inténtalo de nuevo.",
+      "cannot_connect": "No se ha podido contactar con la nube de MySmartWindow. Comprueba la conexión a internet e inténtalo de nuevo.",
+      "unknown": "Error inesperado. Revisa los registros de Home Assistant."
+    }
+  }
+}
