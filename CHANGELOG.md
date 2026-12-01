@@ -45,6 +45,7 @@
   integration only if something relevant changed (IP, token, names, services,
   firmware).
 - Changing the LED colour while it is on no longer sends "on" first.
+- README: rename windows in the MySmartWindow app; Home Assistant follows.
 
 ### Development
 - 90 automated tests (97% coverage); the simulated device now answers op 62,

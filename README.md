@@ -61,6 +61,11 @@ Each window appears as one device with its entities:
 
 The device page shows the model, firmware and MAC address.
 
+**Names:** devices and entities take the room and window names from the
+MySmartWindow app. To rename a window, change it in the app: Home Assistant
+picks up the new name by itself. A name changed in Home Assistant is kept as
+it is and no longer follows the app.
+
 Device IPs and credentials are refreshed from the cloud every time Home
 Assistant starts or the integration is reloaded, every 6 hours, and a few
 minutes after a device stops answering, so IP changes and new devices are
@@ -132,6 +137,11 @@ Assistant.
 (en la app, el usuario principal de la casa abre **Integración** y pulsa
 **Generar**). Después, en Home Assistant: **Ajustes → Dispositivos y servicios →
 Añadir integración → MySmartWindow** y pega el token.
+
+**Nombres:** los dispositivos usan los nombres de habitación y ventana de la
+app MySmartWindow. Para cambiar el nombre de una ventana, cámbialo en la app:
+Home Assistant lo actualizará solo. Si lo cambias en Home Assistant, ese nombre
+se queda fijo y deja de seguir a la app.
 
 **Problemas frecuentes:** si las entidades aparecen como "no disponible", el
 dispositivo no responde: comprueba que está encendido y en la misma red. Si el
