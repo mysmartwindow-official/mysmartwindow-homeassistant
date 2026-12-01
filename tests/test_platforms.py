@@ -148,6 +148,42 @@ async def test_cover_movement_is_shown_live(
     assert fake_window.ops().count(6) >= 6
 
 
+async def test_cover_keeps_moving_state_until_the_device_reports(
+    hass: HomeAssistant, setup_integration: MockConfigEntry, fake_window: FakeWindow
+) -> None:
+    """Real devices report the old position until the blind stops."""
+    seen: list[tuple[str, int | None]] = []
+
+    def _record(event: Event) -> None:
+        new = event.data["new_state"]
+        if event.data["entity_id"] == COVER and new is not None:
+            seen.append((new.state, new.attributes.get("current_position")))
+
+    await _poll(hass)
+    hass.bus.async_listen("state_changed", _record)
+    # 50 % open (60); five reads still say 60, then the final 0 (open).
+    fake_window.position_steps = [60, 60, 60, 60, 60, 0, 0, 0, 0]
+    await _call(hass, "cover", "open_cover", entity_id=COVER)
+
+    # Shown opening the whole time, never stopped half-way, then open.
+    states = [state for state, _ in seen]
+    assert set(states[:-1]) == {"opening"}
+    assert seen[-1] == ("open", 100)
+    assert fake_window.ops().count(6) >= 8
+
+
+async def test_cover_already_at_target(
+    hass: HomeAssistant, setup_integration: MockConfigEntry, fake_window: FakeWindow
+) -> None:
+    """Opening a blind that is already open stops following it quickly."""
+    fake_window.state[6] = 0
+    await _poll(hass)
+    sent = len(fake_window.requests)
+    await _call(hass, "cover", "open_cover", entity_id=COVER)
+    assert fake_window.ops()[sent:].count(6) <= 4
+    assert hass.states.get(COVER).state == "open"
+
+
 async def test_cover_busy_is_reported_to_the_user(
     hass: HomeAssistant,
     setup_integration: MockConfigEntry,

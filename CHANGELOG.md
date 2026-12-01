@@ -27,8 +27,10 @@
 - Temperature and humidity readings of 0.0 together are discarded.
 
 ### Changed
-- The blind shows its movement live: after a command its position is read
-  about every second until it stops (at most 90 s).
+- The blind shows its movement: after a command it is shown opening or closing
+  and its position is read about every second until it stops (at most 90 s).
+  Devices report the new position when the blind stops, so the bar moves at
+  the end of the movement.
 - If several commands are sent to the same entity while the device is busy,
   only the latest one is sent.
 - Commands that fail raise an error in the UI or automation (not responding,

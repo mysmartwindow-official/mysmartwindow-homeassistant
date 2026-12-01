@@ -116,7 +116,7 @@ class MySmartWindowCover(MySmartWindowEntity, CoverEntity):
             opening, closing = target == 100, target == 0
         self._attr_is_opening, self._attr_is_closing = opening, closing
         self.async_write_ha_state()
-        self._start_tracking()
+        self._start_tracking(expect_change=opening or closing)
 
     async def async_open_cover(self, **kwargs: Any) -> None:
         """Raise the blind."""
@@ -139,13 +139,13 @@ class MySmartWindowCover(MySmartWindowEntity, CoverEntity):
             target=position,
         )
 
-    def _start_tracking(self) -> None:
+    def _start_tracking(self, expect_change: bool = False) -> None:
         self._stop_tracking()
         if not self._has_position or self.hass is None:
             self._attr_is_opening = self._attr_is_closing = False
             return
         self._track_task = self.hass.async_create_background_task(
-            self._async_track(), f"mysmartwindow track {self._window_id}"
+            self._async_track(expect_change), f"mysmartwindow track {self._window_id}"
         )
 
     def _stop_tracking(self) -> None:
@@ -153,9 +153,17 @@ class MySmartWindowCover(MySmartWindowEntity, CoverEntity):
             self._track_task.cancel()
         self._track_task = None
 
-    async def _async_track(self) -> None:
-        """Read the position about every second until the blind stops."""
+    async def _async_track(self, expect_change: bool) -> None:
+        """Read the position about every second until the blind stops.
+
+        Real devices keep reporting the old position while the blind moves
+        and the new one only when it stops, so after an open/close/position
+        command the blind is shown opening or closing until the position
+        changes (or TRACK_MAX passes), and then until it is stable.
+        """
         deadline = time.monotonic() + TRACK_MAX
+        initial = self._attr_current_cover_position
+        changed = not expect_change
         last: int | None = None
         stable = 0
         try:
@@ -163,8 +171,13 @@ class MySmartWindowCover(MySmartWindowEntity, CoverEntity):
                 await asyncio.sleep(TRACK_INTERVAL)
                 position = await self._async_read_position()
                 if position is None:
-                    stable += 1
+                    if changed:
+                        stable += 1
                     continue
+                if not changed:
+                    if position == initial:
+                        continue  # still moving, not reported yet
+                    changed = True
                 if last is not None and position != last:
                     if position > last:
                         self._attr_is_opening, self._attr_is_closing = True, False
