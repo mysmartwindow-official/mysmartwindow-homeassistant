@@ -559,6 +559,51 @@ async def test_opening_sensor_and_display(
     )
 
 
+@pytest.mark.parametrize(
+    ("op", "value", "text"),
+    [
+        (71, 50, "Excelente"),
+        (71, 51, "Buena"),
+        (71, 351, "Contaminación extrema"),
+        (58, 600, "Aire fresco"),
+        (58, 2001, "Reducir exposición"),
+        (59, 0.22, "Ideal"),
+        (59, 0.5, "Buena"),
+        (59, 6, "Alta"),
+        (59, 0, None),
+        (58, 777, None),
+        (71, "x", None),
+    ],
+)
+def test_air_levels(op: int, value, text) -> None:
+    """Thresholds and texts of the MySmartWindow app."""
+    from custom_components.mysmartwindow.sensor import air_level
+
+    level = air_level(op, value)
+    assert (level[0] if level else None) == text
+
+
+async def test_air_quality_level_sensors(
+    hass: HomeAssistant, setup_integration: MockConfigEntry, fake_window: FakeWindow
+) -> None:
+    """IAQ, CO2 and VOC levels with the texts and colours of the app."""
+    fake_window.state.update({71: 180, 58: 650, 59: 0.5})
+    await _poll(hass)
+    iaq = hass.states.get("sensor.salon_ventana_calidad_del_aire")
+    assert iaq.state == "Contaminación moderada"
+    assert iaq.attributes["color"] == "#FF993B"
+    assert iaq.attributes["valor"] == 180
+    assert iaq.attributes["recomendacion"] == "Aumente la ventilación con aire puro"
+    assert "Excelente" in iaq.attributes["options"]
+    assert hass.states.get("sensor.salon_ventana_nivel_co2").state == "Nivel normal"
+    assert hass.states.get("sensor.salon_ventana_nivel_voc").state == "Buena"
+    # "Sin datos" in the app: unknown in Home Assistant.
+    fake_window.state[59] = 0
+    await _poll(hass, 40)
+    assert hass.states.get("sensor.salon_ventana_nivel_voc").state == "unknown"
+    assert hass.states.get("sensor.salon_ventana_voc").state == "unknown"
+
+
 async def test_sensors_are_read_with_one_request(
     hass: HomeAssistant, setup_integration: MockConfigEntry, fake_window: FakeWindow
 ) -> None:
@@ -671,6 +716,10 @@ async def test_extra_readings_are_created_disabled(
         "sensor.salon_ventana_voc": None,
         "sensor.salon_ventana_iaq": None,
         "sensor.salon_ventana_presion": None,
+        # Levels as in the app, for IAQ, CO2 and VOC.
+        "sensor.salon_ventana_calidad_del_aire": None,
+        "sensor.salon_ventana_nivel_co2": None,
+        "sensor.salon_ventana_nivel_voc": None,
         "sensor.salon_ventana_posicion_persiana": disabled,
         "sensor.salon_ventana_estado_ventana": disabled,
         "sensor.salon_ventana_estado_led": disabled,

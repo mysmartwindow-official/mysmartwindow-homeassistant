@@ -51,6 +51,11 @@
   firmware).
 - Changing the LED colour while it is on no longer sends "on" first.
 - README: rename windows in the MySmartWindow app; Home Assistant follows.
+- New sensors "Calidad del aire", "Nivel CO2" and "Nivel VOC" show the level
+  texts of the MySmartWindow app (e.g. "Excelente", "Aire fresco", "Ideal")
+  with the same thresholds; attributes give the app colour, the reading and,
+  for IAQ, what it means and what to do. Readings the app shows as "sin
+  datos" (777, or VOC 0) are shown as unknown.
 - Sensors show the decimals of the app (humidity, CO₂, IAQ and pressure
   without decimals, temperature and VOC with one) and better icons.
 

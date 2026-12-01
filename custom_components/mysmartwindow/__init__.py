@@ -173,9 +173,7 @@ def _async_remove_unsupported(
     removed = 0
     for entity in er.async_entries_for_config_entry(entity_registry, entry.entry_id):
         unique_id = entity.unique_id
-        window_id = (
-            unique_id.rpartition("-")[0] if entity.domain == "sensor" else unique_id
-        )
+        window_id = unique_id.split("-", 1)[0]
         if window_id in unsupported:
             removed_models.add(unsupported[window_id])
         elif (

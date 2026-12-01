@@ -81,6 +81,93 @@ DISPLAY_PRECISION = {4: 1, 5: 0, 58: 0, 59: 1, 71: 0, 72: 0}
 
 ICONS = {59: "mdi:molecule", 71: "mdi:air-filter"}
 
+# Air quality levels shown by the MySmartWindow app (same thresholds, texts and
+# colours on iOS and Android): op -> (label, icon, [(upper limit, text, colour)]).
+LEVELS: dict[int, tuple[str, str, list[tuple[float, str, str]]]] = {
+    71: (
+        "Calidad del aire",
+        "mdi:air-filter",
+        [
+            (50, "Excelente", "#BAEBA6"),
+            (100, "Buena", "#9ED18C"),
+            (150, "Ligeramente contaminado", "#DEC24F"),
+            (200, "Contaminación moderada", "#FF993B"),
+            (250, "Fuerte contaminación", "#F72E26"),
+            (350, "Contaminación severa", "#C98ADB"),
+            (float("inf"), "Contaminación extrema", "#BA804A"),
+        ],
+    ),
+    58: (
+        "Nivel CO2",
+        "mdi:molecule-co2",
+        [
+            (600, "Aire fresco", "#9ED18C"),
+            (1000, "Nivel normal", "#87B873"),
+            (1500, "Aceptable", "#DEC24F"),
+            (2000, "Negativo para la salud", "#FF993B"),
+            (float("inf"), "Reducir exposición", "#F72E26"),
+        ],
+    ),
+    59: (
+        "Nivel VOC",
+        "mdi:molecule",
+        [
+            (0.22, "Ideal", "#9ED18C"),
+            (0.66, "Buena", "#87B873"),
+            (2.2, "Moderada", "#DEC24F"),
+            (5.5, "Elevada", "#FF993B"),
+            (float("inf"), "Alta", "#F72E26"),
+        ],
+    ),
+}
+
+# What each IAQ level means and what to do (texts of the app).
+IAQ_ADVICE: dict[str, tuple[str, str]] = {
+    "Excelente": ("Aire puro; lo mejor para el bienestar", "No se necesitan medidas"),
+    "Buena": (
+        "Sin irritación ni impacto en el bienestar",
+        "No se necesitan medidas",
+    ),
+    "Ligeramente contaminado": (
+        "Posible reducción de bienestar",
+        "Se recomienda ventilar",
+    ),
+    "Contaminación moderada": (
+        "Es posible una irritación más significativa",
+        "Aumente la ventilación con aire puro",
+    ),
+    "Fuerte contaminación": (
+        "Puede provocar dolor de cabeza según los VOC presentes",
+        "Optimice la ventilación",
+    ),
+    "Contaminación severa": (
+        "Posible problema de salud si hay VOC nocivos presentes",
+        "Identifique el foco de contaminación; maximice la ventilación",
+    ),
+    "Contaminación extrema": (
+        "Dolores de cabeza, posibles efectos neurotóxicos",
+        "Evite la exposición y maximice la ventilación",
+    ),
+}
+
+# The app shows "sin datos" for these readings (sensor not ready).
+NO_DATA = {58: (777,), 59: (777, 0), 71: (777,)}
+
+
+def air_level(op: int, value: Any) -> tuple[str, str] | None:
+    """Return (text, colour) of the app level for a reading, or None."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if number in NO_DATA.get(op, ()) or number < 0:
+        return None
+    for limit, text, colour in LEVELS[op][2]:
+        if number <= limit:
+            return text, colour
+    return None  # pragma: no cover - the last limit is infinite
+
+
 # Opening sensor (S1, op 2): window sash closed or open.
 OP_OPENING = 2
 OPENING_STATES = {0: "Cerrada", 1: "Abierta"}
@@ -181,6 +268,12 @@ async def async_setup_entry(
             (enabled if sensor.entity_registry_enabled_default else disabled).append(
                 sensor
             )
+            if op in LEVELS and sensor.entity_registry_enabled_default:
+                enabled.append(
+                    MySmartWindowLevelSensor(
+                        window, op, home, room_name, reader, initial.get(op)
+                    )
+                )
         enabled.append(MySmartWindowIpSensor(window, home, room_name))
     if enabled:
         async_add_entities(enabled, update_before_add=True)
@@ -243,6 +336,8 @@ class MySmartWindowSensor(MySmartWindowEntity, SensorEntity):
                 return OPENING_STATES.get(int(value))
             except (TypeError, ValueError):
                 return None
+        if value in NO_DATA.get(self._op, ()):
+            return None
         return value
 
     async def async_update(self) -> None:
@@ -267,6 +362,56 @@ class MySmartWindowSensor(MySmartWindowEntity, SensorEntity):
         if self._op in (OP_TEMPERATURE, OP_HUMIDITY) and value == 0:
             return
         self._attr_native_value = self._convert(value)
+
+
+class MySmartWindowLevelSensor(MySmartWindowSensor):
+    """Air quality level of a reading, with the texts and colours of the app."""
+
+    def __init__(
+        self,
+        window: dict[str, Any],
+        op: int,
+        home: dict[str, Any],
+        room_name: str,
+        reader: SensorReader,
+        initial: Any = None,
+    ) -> None:
+        """Initialise from the reading it describes."""
+        self._level: tuple[str, str] | None = None
+        self._reading: Any = None
+        super().__init__(window, op, home, room_name, reader, initial)
+        label, icon, levels = LEVELS[op]
+        window_name = window.get("Name") or DEFAULT_WINDOW_NAME
+        self._attr_name = f"{room_name} - {window_name} - {label}"
+        self._attr_unique_id = f"{self._window_id}-{op}-nivel"
+        self._attr_device_class = SensorDeviceClass.ENUM
+        self._attr_options = [text for _limit, text, _colour in levels]
+        self._attr_native_unit_of_measurement = None
+        self._attr_state_class = None
+        self._attr_suggested_display_precision = None
+        self._attr_icon = icon
+        self._attr_entity_registry_enabled_default = True
+
+    def _convert(self, value: Any) -> Any:
+        self._reading = value
+        self._level = air_level(self._op, value)
+        return self._level[0] if self._level else None
+
+    @property
+    def icon(self) -> str | None:
+        """Fixed icon per level sensor."""
+        return self._attr_icon
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Colour of the level in the app, the reading and, for IAQ, advice."""
+        if self._level is None:
+            return None
+        text, colour = self._level
+        attributes: dict[str, Any] = {"color": colour, "valor": self._reading}
+        if text in IAQ_ADVICE:
+            attributes["descripcion"], attributes["recomendacion"] = IAQ_ADVICE[text]
+        return attributes
 
 
 class MySmartWindowIpSensor(MySmartWindowEntity, SensorEntity):

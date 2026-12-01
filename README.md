@@ -57,6 +57,7 @@ Each window appears as one device with its entities:
 | Switch | tilt-and-turn motor (S5) | on = open, off = close |
 | Light | LED (S9) | on/off; the 8 colours of the app as effects on devices that have them |
 | Sensors | opening (S1), temperature and humidity (S2), CO₂, VOC, IAQ and pressure (S7) | read together every 15 s |
+| Air quality levels | with S7 | texts and thresholds of the app ("Excelente", "Aire fresco"…) |
 | IP | every device | diagnostic |
 
 The device page shows the model, firmware and MAC address.

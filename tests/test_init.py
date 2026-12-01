@@ -32,10 +32,13 @@ async def test_setup_creates_expected_entities(
         "light.salon_ventana",
         "sensor.cocina_ventana_ip",
         "sensor.salon_ventana_apertura",
+        "sensor.salon_ventana_calidad_del_aire",
         "sensor.salon_ventana_co2",
         "sensor.salon_ventana_humedad",
         "sensor.salon_ventana_iaq",
         "sensor.salon_ventana_ip",
+        "sensor.salon_ventana_nivel_co2",
+        "sensor.salon_ventana_nivel_voc",
         "sensor.salon_ventana_presion",
         "sensor.salon_ventana_temperatura",
         "sensor.salon_ventana_voc",
@@ -56,7 +59,7 @@ async def test_one_device_per_window(
     salon = next(d for d in devices if d.name == "Salon - Ventana")
     assert salon.identifiers == {(DOMAIN, FULL_ID)}
     entities = er.async_entries_for_device(entity_registry, salon.id)
-    assert len(entities) == 11
+    assert len(entities) == 14
     # Model, firmware and MAC from the cloud data.
     assert salon.model == "Connect-2 Plus"
     assert salon.model_id == "AC110"
@@ -75,7 +78,7 @@ async def test_nested_api_format_is_supported(
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
-    assert len(hass.states.async_entity_ids()) == 13
+    assert len(hass.states.async_entity_ids()) == 16
 
 
 async def test_empty_account(
@@ -102,7 +105,7 @@ async def test_unload_and_reload(
     assert await hass.config_entries.async_setup(setup_integration.entry_id)
     await hass.async_block_till_done()
     assert setup_integration.state is ConfigEntryState.LOADED
-    assert len(hass.states.async_entity_ids()) == 13
+    assert len(hass.states.async_entity_ids()) == 16
 
 
 async def test_migration_from_1_0_5_registry(
