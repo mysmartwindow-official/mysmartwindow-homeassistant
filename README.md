@@ -1,21 +1,121 @@
-# MySmartWindow
-MySmartWindow is a mobile app that let you manage the devices of your windows, and now, is a integration for Home Assistant, Where the user have the same functionality that he has on the app.
+# MySmartWindow for Home Assistant
 
-With this integration, you can control and manage your sensors, blinds, leds... 
-Furthemore, you have the options to do custom automations.
+Control MySmartWindow devices (blinds, tilt-and-turn windows, LEDs and
+environmental sensors) from Home Assistant. After setup the integration talks
+to the devices **locally**; the cloud is only used to get the list of devices
+and their credentials.
 
-# Integration MySmartWindow
-Documentation about the devices available in the MySmartWindow APP. 
+*[Versión en español más abajo.](#español)*
 
-Although, if the user want some information about how to add this integration, we could provide it, There are some steps that you have to follow to add it:
+## Supported devices
 
-1. From this link: https://www.mysmartwindow.com:22230/training/index.html, you need to be register as developer and using the validation code from the app MySmartWindow (it gets from the integrations option), you are going to get your Access Token.
-2. Get the add-on From HACS searching "MySmartWindow".
-3. Go to services and devices.
-4. Click on Add integration and search MySmartWindow, then you are going to introduce your access token.
-5. Eventually, you are ready to use your devices from the App on Home Assistant.
+| Device | Blind | Tilt-and-turn window | LED | Sensors |
+|---|---|---|---|---|
+| Evolution Smart Switch (IOTF7875) | ✓ | ✓ | ✓ | temperature, humidity, CO₂, VOC, IAQ, pressure |
+| Basic Smart Switch (IOTF4576) | ✓ | – | – | – |
 
-# Requirements
-The connection is socket, Therefore, to use this integration, you have to have the devices and home assistant at the same network, subnets are allowed. 
+## Requirements
 
-![](https://github.com/IoTFenster/MySmartWindow/blob/ae4087c2d41e5f162bde280304db29fb73a76745/custom_components/mysmartwindow/icon.png)
+- Home Assistant 2025.1 or newer.
+- Home Assistant and the devices on the same local network (different subnets
+  are fine if they can reach each other on TCP port 443).
+- A MySmartWindow access token (see below).
+
+## Installation
+
+**HACS (recommended):** open HACS, search for **MySmartWindow**, download it and
+restart Home Assistant.
+
+**Manual:** copy `custom_components/mysmartwindow` into the
+`custom_components` folder of your Home Assistant configuration and restart.
+
+## Configuration
+
+1. Get an access token following the
+   [MySmartWindow developer guide](https://www.mysmartwindow.es/training/get-start.html):
+   in the MySmartWindow app, the home's main user opens **Integración** and
+   presses **Generar** to get a validation code, which is exchanged for the
+   access token.
+2. In Home Assistant go to **Settings → Devices & services → Add integration**,
+   search for **MySmartWindow** and paste the access token.
+
+Each window appears as one device with its entities:
+
+| Entity | When | Notes |
+|---|---|---|
+| Cover | every window | open, close, stop, set position |
+| Switch | tilt-and-turn motor (S5) | on = open, off = close |
+| Light | LED (S9) | 8 colours; any colour is mapped to the closest one |
+| Sensors | as reported by the device | updated every 15 s |
+
+Device IPs and credentials are refreshed from the cloud every time Home
+Assistant starts or the integration is reloaded, so IP changes and new devices
+are picked up automatically.
+
+## Moving from the old repository
+
+This is the maintained continuation of `IoTFenster/MySmartWindow`, which is no
+longer maintained. The integration keeps the same internal name
+(`mysmartwindow`), so your configuration, entities and automations are kept:
+
+1. In HACS, remove the old **MySmartWindow** repository (do not delete the
+   integration from Settings → Devices & services).
+2. Add this repository (HACS → ⋮ → Custom repositories → category
+   Integration), download it and restart Home Assistant.
+
+## Troubleshooting
+
+- **Entities are "unavailable"**: the device is not answering. Check that it is
+  powered and on the same network as Home Assistant.
+- **Log says "the home token may have changed"**: reload the integration
+  (Settings → Devices & services → MySmartWindow → ⋮ → Reload). If it persists,
+  remove the integration and add it again with a new access token.
+- **Debug logs**: add to `configuration.yaml` and restart:
+  ```yaml
+  logger:
+    logs:
+      custom_components.mysmartwindow: debug
+  ```
+  Credentials are never written to the logs.
+
+## Removal
+
+Settings → Devices & services → MySmartWindow → ⋮ → **Delete**. If installed
+with HACS, also remove it from HACS and restart Home Assistant.
+
+## Development
+
+```bash
+pip install -r requirements_test.txt
+ruff check custom_components tests
+pytest
+```
+
+The tests use a simulated device that implements the documented local API
+(`tests/simulator.py`). See [CHANGELOG.md](CHANGELOG.md) for changes.
+
+---
+
+## Español
+
+Integración para controlar dispositivos MySmartWindow (persianas, ventanas
+oscilobatientes, LED y sensores ambientales) desde Home Assistant. Tras el alta,
+la comunicación con los dispositivos es **local**; la nube solo se usa para
+obtener la lista de dispositivos y sus credenciales.
+
+**Instalación:** en HACS, busca **MySmartWindow**, descárgala y reinicia Home
+Assistant.
+
+**Configuración:** obtén un token de acceso siguiendo la
+[guía para desarrolladores](https://www.mysmartwindow.es/training/get-start.html)
+(en la app, el usuario principal de la casa abre **Integración** y pulsa
+**Generar**). Después, en Home Assistant: **Ajustes → Dispositivos y servicios →
+Añadir integración → MySmartWindow** y pega el token.
+
+**Problemas frecuentes:** si las entidades aparecen como "no disponible", el
+dispositivo no responde: comprueba que está encendido y en la misma red. Si el
+registro indica que el token de la casa puede haber cambiado, recarga la
+integración y, si persiste, elimínala y vuelve a añadirla con un token nuevo.
+
+**Desinstalación:** Ajustes → Dispositivos y servicios → MySmartWindow → ⋮ →
+**Eliminar**, y quítala también de HACS.
