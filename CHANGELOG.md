@@ -17,6 +17,8 @@
   accepted. Update automations that set a colour.
 - Pressure is shown in hPa (devices report Pa). Home Assistant may ask to fix
   the statistics unit of the pressure sensor once.
+- The opening sensor shows "Cerrada" / "Abierta" instead of 0 / 1 (checked on
+  a real AC110), so it no longer keeps numeric statistics.
 
 ### Fixed
 - Commands to devices that confirm only when done (about 4 s) timed out and
@@ -49,6 +51,8 @@
   firmware).
 - Changing the LED colour while it is on no longer sends "on" first.
 - README: rename windows in the MySmartWindow app; Home Assistant follows.
+- Sensors show the decimals of the app (humidity, CO₂, IAQ and pressure
+  without decimals, temperature and VOC with one) and better icons.
 
 ### Development
 - 90 automated tests (97% coverage); the simulated device now answers op 62,

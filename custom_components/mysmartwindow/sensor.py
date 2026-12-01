@@ -76,6 +76,15 @@ SENSOR_TYPES: dict[int, tuple[str, SensorDeviceClass | None, str | None]] = {
 # Numeric readings kept as statistics.
 MEASUREMENT_OPS = (4, 5, 58, 59, 71, 72)
 
+# Decimals shown, as in the MySmartWindow app.
+DISPLAY_PRECISION = {4: 1, 5: 0, 58: 0, 59: 1, 71: 0, 72: 0}
+
+ICONS = {59: "mdi:molecule", 71: "mdi:air-filter"}
+
+# Opening sensor (S1, op 2): window sash closed or open.
+OP_OPENING = 2
+OPENING_STATES = {0: "Cerrada", 1: "Abierta"}
+
 
 def pressure_hpa(value: Any) -> float | None:
     """Devices report pressure in Pa (e.g. 101784); some firmwares in hPa."""
@@ -204,15 +213,36 @@ class MySmartWindowSensor(MySmartWindowEntity, SensorEntity):
         self._attr_unique_id = f"{self._window_id}-{op}"
         self._attr_device_class = device_class
         self._attr_native_unit_of_measurement = unit
-        if op in MEASUREMENT_OPS or isinstance(initial, (int, float)):
+        if op == OP_OPENING:
+            self._attr_device_class = SensorDeviceClass.ENUM
+            self._attr_options = list(OPENING_STATES.values())
+        elif op in MEASUREMENT_OPS or isinstance(initial, (int, float)):
             self._attr_state_class = SensorStateClass.MEASUREMENT
+        if op in DISPLAY_PRECISION:
+            self._attr_suggested_display_precision = DISPLAY_PRECISION[op]
+        if op in ICONS:
+            self._attr_icon = ICONS[op]
         self._attr_native_value = self._convert(initial)
+
+    @property
+    def icon(self) -> str | None:
+        """Open or closed window icon for the opening sensor."""
+        if self._op == OP_OPENING:
+            if self._attr_native_value == OPENING_STATES[1]:
+                return "mdi:window-open-variant"
+            return "mdi:window-closed-variant"
+        return super().icon
 
     def _convert(self, value: Any) -> Any:
         if value is None:
             return None
         if self._op == OP_PRESSURE:
             return pressure_hpa(value)
+        if self._op == OP_OPENING:
+            try:
+                return OPENING_STATES.get(int(value))
+            except (TypeError, ValueError):
+                return None
         return value
 
     async def async_update(self) -> None:

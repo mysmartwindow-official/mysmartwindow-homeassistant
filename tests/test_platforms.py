@@ -536,6 +536,29 @@ async def test_sensor_values_and_units(
     assert pressure.attributes["device_class"] == "pressure"
 
 
+async def test_opening_sensor_and_display(
+    hass: HomeAssistant, setup_integration: MockConfigEntry, fake_window: FakeWindow
+) -> None:
+    """Opening shows Cerrada/Abierta; decimals and icons as in the app."""
+    opening = "sensor.salon_ventana_apertura"
+    await _poll(hass)
+    state = hass.states.get(opening)
+    assert state.state == "Cerrada"
+    assert state.attributes["options"] == ["Cerrada", "Abierta"]
+    assert state.attributes["icon"] == "mdi:window-closed-variant"
+    fake_window.state[2] = 1
+    await _poll(hass, 40)
+    state = hass.states.get(opening)
+    assert state.state == "Abierta"
+    assert state.attributes["icon"] == "mdi:window-open-variant"
+    registry = er.async_get(hass)
+    humidity = registry.async_get(HUMIDITY)
+    assert humidity.options["sensor"]["suggested_display_precision"] == 0
+    assert hass.states.get("sensor.salon_ventana_iaq").attributes["icon"] == (
+        "mdi:air-filter"
+    )
+
+
 async def test_sensors_are_read_with_one_request(
     hass: HomeAssistant, setup_integration: MockConfigEntry, fake_window: FakeWindow
 ) -> None:
