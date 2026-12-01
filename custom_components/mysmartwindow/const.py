@@ -35,11 +35,16 @@ CLOUD_REFRESH_INTERVAL = 6 * 3600  # seconds
 OFFLINE_REFRESH_DELAY = 180  # seconds
 CLOUD_REFRESH_MIN_GAP = 600  # seconds
 
-# After a blind command its position is read every TRACK_INTERVAL seconds
-# until it stops changing (TRACK_STABLE_READS equal reads) or TRACK_MAX
-# seconds have passed, so Home Assistant shows the blind moving.
+# After a blind command its position is read every TRACK_INTERVAL seconds so
+# Home Assistant shows the blind moving. Devices only report a new position
+# when a movement ends (or is interrupted), so after open/close/set position
+# the blind is followed until it reaches the target, or its position has not
+# changed for TRACK_IDLE seconds (stopped half-way, e.g. from the wall
+# switch), or TRACK_MAX passes. After stop, until TRACK_STABLE_READS equal
+# reads.
 TRACK_INTERVAL = 1  # seconds
 TRACK_STABLE_READS = 3
+TRACK_IDLE = 25  # seconds
 TRACK_MAX = 90  # seconds
 
 # All sensors of a window are read with one OP_SENSORS request; its reply is

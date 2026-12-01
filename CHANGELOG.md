@@ -30,7 +30,8 @@
 - The blind shows its movement: after a command it is shown opening or closing
   and its position is read about every second until it stops (at most 90 s).
   Devices report the new position when the blind stops, so the bar moves at
-  the end of the movement.
+  the end of the movement; a reversed or interrupted movement keeps being
+  followed until the blind reaches its target or stays still for 25 s.
 - If several commands are sent to the same entity while the device is busy,
   only the latest one is sent.
 - Commands that fail raise an error in the UI or automation (not responding,

@@ -54,6 +54,7 @@ async def fake_window(socket_enabled, aioclient_mock) -> AsyncGenerator[FakeWind
         # Simulated polls do not advance the monotonic clock.
         patch("custom_components.mysmartwindow.sensor.SENSORS_CACHE", 0),
         patch("custom_components.mysmartwindow.cover.TRACK_INTERVAL", 0),
+        patch("custom_components.mysmartwindow.cover.TRACK_IDLE", 0.3),
         patch("custom_components.mysmartwindow.protocol.REQUEST_GAP", 0),
         # Tests of the back-off set it explicitly.
         patch("custom_components.mysmartwindow.protocol.OFFLINE_BACKOFF", 0),

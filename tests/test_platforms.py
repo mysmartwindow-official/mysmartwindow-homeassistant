@@ -145,7 +145,7 @@ async def test_cover_movement_is_shown_live(
     assert ("closing", 25) in seen
     assert ("closing", 8) in seen
     assert seen[-1] == ("closed", 0)
-    assert fake_window.ops().count(6) >= 6
+    assert fake_window.ops().count(6) >= 4
 
 
 async def test_cover_keeps_moving_state_until_the_device_reports(
@@ -170,6 +170,41 @@ async def test_cover_keeps_moving_state_until_the_device_reports(
     assert set(states[:-1]) == {"opening"}
     assert seen[-1] == ("open", 100)
     assert fake_window.ops().count(6) >= 8
+
+
+async def test_cover_reversed_while_moving(
+    hass: HomeAssistant, setup_integration: MockConfigEntry, fake_window: FakeWindow
+) -> None:
+    """Interrupting a movement reports where it stopped, not the end: keep going."""
+    seen: list[tuple[str, int | None]] = []
+
+    def _record(event: Event) -> None:
+        new = event.data["new_state"]
+        if event.data["entity_id"] == COVER and new is not None:
+            seen.append((new.state, new.attributes.get("current_position")))
+
+    await _poll(hass)
+    hass.bus.async_listen("state_changed", _record)
+    # Was closing; open is pressed: first the stop point (25 %), then 100 %.
+    fake_window.position_steps = [90, 90, 90, 0]
+    await _call(hass, "cover", "open_cover", entity_id=COVER)
+    states = [state for state, _ in seen]
+    assert set(states[:-1]) == {"opening"}
+    assert ("opening", 25) in seen
+    assert seen[-1] == ("open", 100)
+
+
+async def test_cover_stopped_half_way_from_the_wall(
+    hass: HomeAssistant, setup_integration: MockConfigEntry, fake_window: FakeWindow
+) -> None:
+    """If the blind stops short of the target, following ends after a while."""
+    await _poll(hass)
+    fake_window.position_steps = [90] * 2000
+    await _call(hass, "cover", "open_cover", entity_id=COVER)
+    state = hass.states.get(COVER)
+    assert state.state == "open"
+    assert state.attributes["current_position"] == 25
+    fake_window.position_steps = []
 
 
 async def test_cover_already_at_target(

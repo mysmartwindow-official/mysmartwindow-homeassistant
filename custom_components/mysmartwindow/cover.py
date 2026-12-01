@@ -23,6 +23,7 @@ from .const import (
     POLLING_INTERVAL,
     SERVICE_BLIND,
     SERVICE_BLIND_POSITION,
+    TRACK_IDLE,
     TRACK_INTERVAL,
     TRACK_MAX,
     TRACK_STABLE_READS,
@@ -108,15 +109,20 @@ class MySmartWindowCover(MySmartWindowEntity, CoverEntity):
         """Send a movement command, show the direction and follow the blind."""
         if not await self._async_command(op, args):
             return  # replaced by a newer command
-        current = self._attr_current_cover_position
-        opening = closing = False
-        if target is not None and current is not None:
-            opening, closing = target > current, target < current
-        elif target is not None:
-            opening, closing = target == 100, target == 0
-        self._attr_is_opening, self._attr_is_closing = opening, closing
+        self._set_direction(target)
         self.async_write_ha_state()
-        self._start_tracking(expect_change=opening or closing)
+        self._start_tracking(target)
+
+    def _set_direction(self, target: int | None) -> None:
+        """Opening/closing from the target and the last known position."""
+        current = self._attr_current_cover_position
+        if target is None:
+            opening = closing = False
+        elif current is None:
+            opening, closing = target == 100, target == 0
+        else:
+            opening, closing = target > current, target < current
+        self._attr_is_opening, self._attr_is_closing = opening, closing
 
     async def async_open_cover(self, **kwargs: Any) -> None:
         """Raise the blind."""
@@ -139,13 +145,13 @@ class MySmartWindowCover(MySmartWindowEntity, CoverEntity):
             target=position,
         )
 
-    def _start_tracking(self, expect_change: bool = False) -> None:
+    def _start_tracking(self, target: int | None = None) -> None:
         self._stop_tracking()
         if not self._has_position or self.hass is None:
             self._attr_is_opening = self._attr_is_closing = False
             return
         self._track_task = self.hass.async_create_background_task(
-            self._async_track(expect_change), f"mysmartwindow track {self._window_id}"
+            self._async_track(target), f"mysmartwindow track {self._window_id}"
         )
 
     def _stop_tracking(self) -> None:
@@ -153,39 +159,41 @@ class MySmartWindowCover(MySmartWindowEntity, CoverEntity):
             self._track_task.cancel()
         self._track_task = None
 
-    async def _async_track(self, expect_change: bool) -> None:
+    async def _async_track(self, target: int | None) -> None:
         """Read the position about every second until the blind stops.
 
         Real devices keep reporting the old position while the blind moves
-        and the new one only when it stops, so after an open/close/position
-        command the blind is shown opening or closing until the position
-        changes (or TRACK_MAX passes), and then until it is stable.
+        and report a new one when a movement ends or is interrupted. With a
+        target (open, close, set position) the blind is shown moving towards
+        it until it gets there or its position stays the same for TRACK_IDLE
+        seconds; after stop, until the position is stable.
         """
-        deadline = time.monotonic() + TRACK_MAX
-        initial = self._attr_current_cover_position
-        changed = not expect_change
-        last: int | None = None
+        start = time.monotonic()
+        last_change = start
+        last = self._attr_current_cover_position
         stable = 0
         try:
-            while time.monotonic() < deadline and stable < TRACK_STABLE_READS:
+            while (now := time.monotonic()) < start + TRACK_MAX:
+                if target is not None and (
+                    (last is not None and abs(last - target) <= 1)
+                    or now - last_change >= TRACK_IDLE
+                ):
+                    break
+                if target is None and stable >= TRACK_STABLE_READS:
+                    break
                 await asyncio.sleep(TRACK_INTERVAL)
                 position = await self._async_read_position()
                 if position is None:
-                    if changed:
-                        stable += 1
+                    stable += 1
                     continue
-                if not changed:
-                    if position == initial:
-                        continue  # still moving, not reported yet
-                    changed = True
-                if last is not None and position != last:
-                    if position > last:
-                        self._attr_is_opening, self._attr_is_closing = True, False
-                    else:
-                        self._attr_is_opening, self._attr_is_closing = False, True
-                stable = stable + 1 if position == last else 0
+                if position != last:
+                    last_change = time.monotonic()
+                    stable = 0
+                else:
+                    stable += 1
                 last = position
                 self._attr_current_cover_position = position
+                self._set_direction(target)
                 self.async_write_ha_state()
         except asyncio.CancelledError:
             self._attr_is_opening = self._attr_is_closing = False
