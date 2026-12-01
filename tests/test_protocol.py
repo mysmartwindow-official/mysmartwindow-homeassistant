@@ -130,3 +130,26 @@ async def test_error_reply_is_returned(fake_window: FakeWindow) -> None:
             "ack": False,
         }
         assert await async_send("127.0.0.1", BEARER, 4, poll=True) is not None
+
+
+async def test_commands_wait_longer_than_polls(fake_window: FakeWindow) -> None:
+    """Some devices confirm a command only when it is done (C-Wall LED ~4 s)."""
+    fake_window.delay = 0.4
+    with (
+        patch.object(protocol, "READ_TIMEOUT", 0.2),
+        patch.object(protocol, "COMMAND_READ_TIMEOUT", 1),
+    ):
+        assert await async_send("127.0.0.1", BEARER, 6, poll=True) is None
+        assert await async_send("127.0.0.1", BEARER, 60) == {"ack": True}
+
+
+async def test_superseded_command_is_not_sent(fake_window: FakeWindow) -> None:
+    """A command replaced while waiting for the device is dropped."""
+    import pytest
+
+    with pytest.raises(protocol.Superseded):
+        await async_send("127.0.0.1", BEARER, 7, superseded=lambda: True)
+    assert fake_window.requests == []
+    assert await async_send("127.0.0.1", BEARER, 8, superseded=lambda: False) == {
+        "ack": True
+    }

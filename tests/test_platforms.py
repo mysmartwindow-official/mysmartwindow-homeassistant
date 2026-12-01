@@ -2,21 +2,26 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
+from typing import Any
 
 import pytest
 from homeassistant.const import STATE_UNAVAILABLE
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Event, HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
     async_fire_time_changed,
 )
 
+from custom_components.mysmartwindow.const import CLOUD_API_URL, DOMAIN
 from custom_components.mysmartwindow.cover import device_to_ha, ha_to_device
-from custom_components.mysmartwindow.light import closest_color
+from custom_components.mysmartwindow.sensor import pressure_hpa
 
-from .simulator import FakeWindow
+from .simulator import FakeWindow, cloud_buildings
 
 
 def last(window: FakeWindow, op: int) -> dict:
@@ -25,14 +30,42 @@ def last(window: FakeWindow, op: int) -> dict:
 
 
 COVER = "cover.salon_ventana"
+BASIC_COVER = "cover.cocina_ventana"
 LIGHT = "light.salon_ventana"
 SWITCH = "switch.salon_ventana"
 TEMP = "sensor.salon_ventana_temperatura"
+HUMIDITY = "sensor.salon_ventana_humedad"
 
 
 async def _poll(hass: HomeAssistant, seconds: int = 20) -> None:
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=seconds))
     await hass.async_block_till_done(wait_background_tasks=True)
+
+
+async def _call(hass: HomeAssistant, domain: str, service: str, **data: Any) -> None:
+    await hass.services.async_call(domain, service, data, blocking=True)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+
+async def _setup(hass: HomeAssistant, aioclient_mock, data: list) -> MockConfigEntry:
+    """Set up the integration with custom cloud data."""
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(CLOUD_API_URL, json={"Remote_Data": {"Creator_Buildings": data}})
+    entry = MockConfigEntry(
+        domain=DOMAIN, data={"cloud_token": "t", "devices": data}, minor_version=2
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    return entry
+
+
+def _full(data: list) -> dict:
+    return data[0]["Home"]["Rooms"][0]["Windows"][0]
+
+
+def _basic(data: list) -> dict:
+    return data[0]["Home"]["Rooms"][1]["Windows"][0]
 
 
 # --- Cover -------------------------------------------------------------------
@@ -68,15 +101,12 @@ async def test_cover_initial_state_comes_from_device(
 async def test_cover_set_position(
     hass: HomeAssistant, setup_integration: MockConfigEntry, fake_window: FakeWindow
 ) -> None:
-    """Setting 75 % sends 30 and immediately shows 75 % (bug in 1.0.5)."""
-    await hass.services.async_call(
-        "cover",
-        "set_cover_position",
-        {"entity_id": COVER, "position": 75},
-        blocking=True,
-    )
+    """Setting 75 % sends 30 and the blind is followed until it stops there."""
+    await _call(hass, "cover", "set_cover_position", entity_id=COVER, position=75)
     assert last(fake_window, 63)["args"] == 30
-    assert hass.states.get(COVER).attributes["current_position"] == 75
+    state = hass.states.get(COVER)
+    assert state.attributes["current_position"] == 75
+    assert state.state == "open"  # no longer opening/closing
     await _poll(hass)
     assert hass.states.get(COVER).attributes["current_position"] == 75
 
@@ -85,85 +115,156 @@ async def test_cover_open_close_stop(
     hass: HomeAssistant, setup_integration: MockConfigEntry, fake_window: FakeWindow
 ) -> None:
     """Open/close/stop send the documented operations and refresh the state."""
-    await hass.services.async_call(
-        "cover", "close_cover", {"entity_id": COVER}, blocking=True
-    )
+    await _call(hass, "cover", "close_cover", entity_id=COVER)
     assert 8 in fake_window.ops()
     assert hass.states.get(COVER).state == "closed"
-    await hass.services.async_call(
-        "cover", "open_cover", {"entity_id": COVER}, blocking=True
-    )
+    await _call(hass, "cover", "open_cover", entity_id=COVER)
     assert 7 in fake_window.ops()
     assert hass.states.get(COVER).state == "open"
     assert hass.states.get(COVER).attributes["current_position"] == 100
-    await hass.services.async_call(
-        "cover", "stop_cover", {"entity_id": COVER}, blocking=True
-    )
+    await _call(hass, "cover", "stop_cover", entity_id=COVER)
     assert 9 in fake_window.ops()
 
 
-async def test_rejected_command_is_logged(
+async def test_cover_movement_is_shown_live(
+    hass: HomeAssistant, setup_integration: MockConfigEntry, fake_window: FakeWindow
+) -> None:
+    """After a command the position is read every second while it changes."""
+    seen: list[tuple[str, int | None]] = []
+
+    def _record(event: Event) -> None:
+        new = event.data["new_state"]
+        if event.data["entity_id"] == COVER and new is not None:
+            seen.append((new.state, new.attributes.get("current_position")))
+
+    hass.bus.async_listen("state_changed", _record)
+    fake_window.position_steps = [60, 90, 110, 120, 120, 120, 120]
+    await _call(hass, "cover", "close_cover", entity_id=COVER)
+
+    assert ("closing", 50) in seen
+    assert ("closing", 25) in seen
+    assert ("closing", 8) in seen
+    assert seen[-1] == ("closed", 0)
+    assert fake_window.ops().count(6) >= 6
+
+
+async def test_cover_busy_is_reported_to_the_user(
     hass: HomeAssistant,
     setup_integration: MockConfigEntry,
     fake_window: FakeWindow,
     caplog,
 ) -> None:
-    """A reply with ack=false is reported in the log."""
+    """{"ack": false} to a command means busy: an error, not a token problem."""
+    fake_window.busy_ops = {63}
+    with pytest.raises(HomeAssistantError) as err:
+        await _call(hass, "cover", "set_cover_position", entity_id=COVER, position=10)
+    assert err.value.translation_key == "busy"
+    assert "home token may have changed" not in caplog.text
+    assert hass.states.get(COVER).state != STATE_UNAVAILABLE
+
+
+async def test_command_error_reply(
+    hass: HomeAssistant, setup_integration: MockConfigEntry, fake_window: FakeWindow
+) -> None:
+    """An error reply to a command means the operation is not supported."""
+    fake_window.error_ops = {9}
+    with pytest.raises(HomeAssistantError) as err:
+        await _call(hass, "cover", "stop_cover", entity_id=COVER)
+    assert err.value.translation_key == "not_supported"
+
+
+async def test_command_to_offline_device(
+    hass: HomeAssistant,
+    setup_integration: MockConfigEntry,
+    fake_window: FakeWindow,
+) -> None:
+    """A command that gets no answer raises and marks the entity unavailable."""
+    fake_window.mode = "silent"
+    with pytest.raises(HomeAssistantError) as err:
+        await _call(hass, "cover", "close_cover", entity_id=COVER)
+    assert err.value.translation_key == "not_responding"
+    assert hass.states.get(COVER).state == STATE_UNAVAILABLE
+    # Back online: the next poll makes it available again.
+    fake_window.mode = "ok"
+    await _poll(hass, 40)
+    await _call(hass, "cover", "close_cover", entity_id=COVER)
+    assert hass.states.get(COVER).state == "closed"
+
+
+async def test_rejected_token_is_detected_by_polling(
+    hass: HomeAssistant,
+    setup_integration: MockConfigEntry,
+    fake_window: FakeWindow,
+    caplog,
+) -> None:
+    """A changed token rejects every read: logged and unavailable."""
     fake_window.mode = "reject"
-    await hass.services.async_call(
-        "cover", "close_cover", {"entity_id": COVER}, blocking=True
-    )
+    await _poll(hass)
     assert "rejected the request; the home token may have changed" in caplog.text
     assert hass.states.get(COVER).state == STATE_UNAVAILABLE
 
 
-async def test_error_reply_is_not_reported_as_token_problem(
-    hass: HomeAssistant,
-    setup_integration: MockConfigEntry,
-    fake_window: FakeWindow,
-    caplog,
+async def test_only_the_latest_queued_command_is_sent(
+    hass: HomeAssistant, setup_integration: MockConfigEntry, fake_window: FakeWindow
 ) -> None:
-    """{"error": ..., "ack": false} is an operation error, not a rejected token."""
-    fake_window.error_ops = {4}
+    """Commands sent while the device is busy: only the newest one goes out."""
+    fake_window.delay = 0.2
+    sent = len(fake_window.requests)
+    await asyncio.gather(
+        hass.services.async_call(
+            "cover", "close_cover", {"entity_id": COVER}, blocking=True
+        ),
+        hass.services.async_call(
+            "cover", "open_cover", {"entity_id": COVER}, blocking=True
+        ),
+        hass.services.async_call(
+            "cover", "stop_cover", {"entity_id": COVER}, blocking=True
+        ),
+    )
+    commands = [op for op in fake_window.ops()[sent:] if op in (7, 8, 9)]
+    assert commands == [8, 9]
+    fake_window.delay = 0
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+
+async def test_cover_without_position_service(
+    hass: HomeAssistant, fake_window: FakeWindow, aioclient_mock
+) -> None:
+    """Without S13 the blind only opens, closes and stops, and is not polled."""
+    data = cloud_buildings()
+    _basic(data)["Services"] = ["S3"]
+    await _setup(hass, aioclient_mock, data)
+    state = hass.states.get(BASIC_COVER)
+    assert state.attributes["supported_features"] == 1 | 2 | 8
+    assert state.attributes.get("assumed_state") is True
+    await _call(hass, "cover", "close_cover", entity_id=BASIC_COVER)
+    assert last(fake_window, 8)
+
+
+# --- Switch (tilt-and-turn window) -------------------------------------------
+
+
+async def test_switch_reads_real_state(
+    hass: HomeAssistant, setup_integration: MockConfigEntry, fake_window: FakeWindow
+) -> None:
+    """The window state is read from the device (broken in 1.0.5)."""
     await _poll(hass)
-    assert hass.states.get(TEMP).state == STATE_UNAVAILABLE
-    assert "answered operation 4 with an error" in caplog.text
-    assert "home token may have changed" not in caplog.text
-    # Other entities of the same device keep working.
-    assert hass.states.get(COVER).state == "open"
-
-
-async def test_light_stays_available_when_color_read_is_empty(
-    hass: HomeAssistant,
-    setup_integration: MockConfigEntry,
-    fake_window: FakeWindow,
-    caplog,
-) -> None:
-    """Real devices answer the colour read with b"\\x00" while the LED is on."""
-    fake_window.empty_ops = {68}
-    for seconds in (20, 40, 60):
-        await _poll(hass, seconds)
-        light = hass.states.get(LIGHT)
-        assert light.state == "on"
-        assert light.attributes["rgb_color"] == (0, 0, 255)  # last known colour
-    assert "is not responding" not in caplog.text
-    assert "without data" not in caplog.text
-
-
-async def test_sensor_without_data_is_unavailable_and_logged_once(
-    hass: HomeAssistant,
-    setup_integration: MockConfigEntry,
-    fake_window: FakeWindow,
-    caplog,
-) -> None:
-    """A device that has no such reading answers empty: logged once."""
-    fake_window.empty_ops = {4}
-    await _poll(hass)
+    assert hass.states.get(SWITCH).state == "off"
+    fake_window.state[55] = 1  # opened from the app
     await _poll(hass, 40)
-    assert hass.states.get(TEMP).state == STATE_UNAVAILABLE
-    assert caplog.text.count("answered operation 4 without data") == 1
-    assert "Temperatura (127.0.0.1) is not responding" not in caplog.text
-    assert hass.states.get(COVER).state == "open"
+    assert hass.states.get(SWITCH).state == "on"
+
+
+async def test_switch_open_close(
+    hass: HomeAssistant, setup_integration: MockConfigEntry, fake_window: FakeWindow
+) -> None:
+    """On opens (54), off closes (53)."""
+    await _call(hass, "switch", "turn_on", entity_id=SWITCH)
+    assert 54 in fake_window.ops()
+    assert hass.states.get(SWITCH).state == "on"
+    await _call(hass, "switch", "turn_off", entity_id=SWITCH)
+    assert 53 in fake_window.ops()
+    assert hass.states.get(SWITCH).state == "off"
 
 
 # --- Availability ------------------------------------------------------------
@@ -209,90 +310,138 @@ async def test_garbage_does_not_crash(
 # --- Light -------------------------------------------------------------------
 
 
-def test_closest_color() -> None:
-    """Arbitrary RGB values map to the nearest supported colour."""
-    assert closest_color((250, 10, 10)) == 1
-    assert closest_color((10, 10, 240)) == 6
-    assert closest_color((255, 255, 250)) == 5
-
-
 async def test_light_state_and_color(
     hass: HomeAssistant, setup_integration: MockConfigEntry
 ) -> None:
-    """The light reports on/off and the device colour."""
+    """On/off plus the app's 8 colours as effects; no colour wheel."""
     state = hass.states.get(LIGHT)
     assert state.state == "on"
-    assert state.attributes["rgb_color"] == (0, 0, 255)
+    assert state.attributes["supported_color_modes"] == ["onoff"]
+    assert state.attributes["effect_list"] == [
+        "Rojo",
+        "Amarillo",
+        "Verde",
+        "Naranja",
+        "Blanco",
+        "Azul",
+        "Violeta",
+        "Rosa",
+    ]
+    assert state.attributes["effect"] == "Azul"
 
 
 async def test_light_turn_on_with_color_and_off(
     hass: HomeAssistant, setup_integration: MockConfigEntry, fake_window: FakeWindow
 ) -> None:
-    """Turning on with a colour sends ON and the colour number; off sends OFF."""
-    await hass.services.async_call(
-        "light", "turn_off", {"entity_id": LIGHT}, blocking=True
-    )
+    """From off: ON, then the colour number; off sends OFF."""
+    await _call(hass, "light", "turn_off", entity_id=LIGHT)
     assert 61 in fake_window.ops()
     assert hass.states.get(LIGHT).state == "off"
 
-    await hass.services.async_call(
-        "light",
-        "turn_on",
-        {"entity_id": LIGHT, "rgb_color": [0, 130, 0]},
-        blocking=True,
-    )
+    await _call(hass, "light", "turn_on", entity_id=LIGHT, effect="Verde")
     ops = fake_window.ops()
     assert ops.index(60, ops.index(61)) < ops.index(65)
     assert last(fake_window, 65)["args"] == 3
     state = hass.states.get(LIGHT)
     assert state.state == "on"
-    assert state.attributes["rgb_color"] == (0, 128, 0)
+    assert state.attributes["effect"] == "Verde"
     await _poll(hass)
-    assert hass.states.get(LIGHT).attributes["rgb_color"] == (0, 128, 0)
+    assert hass.states.get(LIGHT).attributes["effect"] == "Verde"
+
+
+async def test_light_color_change_when_on_does_not_resend_on(
+    hass: HomeAssistant, setup_integration: MockConfigEntry, fake_window: FakeWindow
+) -> None:
+    """Changing colour on a lit LED only sends the colour."""
+    count = fake_window.ops().count(60)
+    await _call(hass, "light", "turn_on", entity_id=LIGHT, effect="Rosa")
+    assert fake_window.ops().count(60) == count
+    assert last(fake_window, 65)["args"] == 8
 
 
 async def test_light_turn_on_always_sends_on(
     hass: HomeAssistant, setup_integration: MockConfigEntry, fake_window: FakeWindow
 ) -> None:
-    """Turn on is sent even if HA believes the LED is already on."""
+    """Turn on (without colour) is sent even if HA believes the LED is on."""
     count = fake_window.ops().count(60)
-    await hass.services.async_call(
-        "light", "turn_on", {"entity_id": LIGHT}, blocking=True
-    )
+    await _call(hass, "light", "turn_on", entity_id=LIGHT)
     assert fake_window.ops().count(60) == count + 1
 
 
-# --- Switch (tilt-and-turn window) -------------------------------------------
-
-
-async def test_switch_reads_real_state(
+async def test_light_unknown_color(
     hass: HomeAssistant, setup_integration: MockConfigEntry, fake_window: FakeWindow
 ) -> None:
-    """The window state is read from the device (broken in 1.0.5)."""
+    """A colour that is not one of the 8 is refused without sending anything."""
+    sent = len(fake_window.requests)
+    with pytest.raises(HomeAssistantError):
+        await _call(hass, "light", "turn_on", entity_id=LIGHT, effect="Morado")
+    assert 65 not in fake_window.ops()[sent:]
+
+
+async def test_light_without_colors(
+    hass: HomeAssistant, fake_window: FakeWindow, aioclient_mock
+) -> None:
+    """Devices that do not report the colour (op 68) are on/off only."""
+    data = cloud_buildings()
+    _full(data)["Sensors"] = [s for s in _full(data)["Sensors"] if s["Op"] != 68]
+    await _setup(hass, aioclient_mock, data)
+    state = hass.states.get(LIGHT)
+    assert state.state == "on"
+    assert "effect_list" not in state.attributes
     await _poll(hass)
-    assert hass.states.get(SWITCH).state == "off"
-    fake_window.state[55] = 1  # opened from the app
-    await _poll(hass, 40)
-    assert hass.states.get(SWITCH).state == "on"
+    assert 68 not in fake_window.ops()
 
 
-async def test_switch_open_close(
+async def test_light_stays_available_when_color_read_is_empty(
+    hass: HomeAssistant,
+    setup_integration: MockConfigEntry,
+    fake_window: FakeWindow,
+    caplog,
+) -> None:
+    """Real devices answer the colour read with b"\\x00" while the LED is on."""
+    fake_window.empty_ops = {68}
+    for seconds in (20, 40, 60):
+        await _poll(hass, seconds)
+        light = hass.states.get(LIGHT)
+        assert light.state == "on"
+        assert light.attributes["effect"] == "Azul"  # last known colour
+    assert "is not responding" not in caplog.text
+    assert "without data" not in caplog.text
+
+
+async def test_light_bad_color_reply(
     hass: HomeAssistant, setup_integration: MockConfigEntry, fake_window: FakeWindow
 ) -> None:
-    """On opens (54), off closes (53)."""
-    await hass.services.async_call(
-        "switch", "turn_on", {"entity_id": SWITCH}, blocking=True
-    )
-    assert 54 in fake_window.ops()
-    assert hass.states.get(SWITCH).state == "on"
-    await hass.services.async_call(
-        "switch", "turn_off", {"entity_id": SWITCH}, blocking=True
-    )
-    assert 53 in fake_window.ops()
-    assert hass.states.get(SWITCH).state == "off"
+    """Unknown or invalid colour numbers keep the previous colour."""
+    fake_window.state[68] = 42
+    await _poll(hass)
+    assert hass.states.get(LIGHT).attributes["effect"] == "Azul"
+    fake_window.state[68] = "x"
+    await _poll(hass, 40)
+    assert hass.states.get(LIGHT).attributes["effect"] == "Azul"
+    fake_window.state[66] = 0
+    await _poll(hass, 60)
+    assert hass.states.get(LIGHT).state == "off"
+
+
+async def test_light_command_busy(
+    hass: HomeAssistant, setup_integration: MockConfigEntry, fake_window: FakeWindow
+) -> None:
+    """A refused LED command is reported and the state does not change."""
+    fake_window.busy_ops = {61}
+    with pytest.raises(HomeAssistantError):
+        await _call(hass, "light", "turn_off", entity_id=LIGHT)
+    assert hass.states.get(LIGHT).state == "on"
 
 
 # --- Sensors -----------------------------------------------------------------
+
+
+def test_pressure_conversion() -> None:
+    """Pa (real devices) become hPa; values already in hPa are kept."""
+    assert pressure_hpa(101784) == 1017.8
+    assert pressure_hpa(1013.2) == 1013.2
+    assert pressure_hpa("x") is None
 
 
 async def test_sensor_values_and_units(
@@ -304,78 +453,130 @@ async def test_sensor_values_and_units(
     assert temp.attributes["unit_of_measurement"] == "°C"
     assert temp.attributes["device_class"] == "temperature"
     assert temp.attributes["state_class"] == "measurement"
-    hum = hass.states.get("sensor.salon_ventana_humedad")
+    hum = hass.states.get(HUMIDITY)
     assert hum.state == "48.0"
     assert hum.attributes["unit_of_measurement"] == "%"
     co2 = hass.states.get("sensor.salon_ventana_co2")
     assert co2.state == "650"
     assert co2.attributes["unit_of_measurement"] == "ppm"
+    pressure = hass.states.get("sensor.salon_ventana_presion")
+    assert pressure.state == "1017.8"
+    assert pressure.attributes["unit_of_measurement"] == "hPa"
+    assert pressure.attributes["device_class"] == "pressure"
 
 
-async def test_sensor_follows_device(
+async def test_sensors_are_read_with_one_request(
     hass: HomeAssistant, setup_integration: MockConfigEntry, fake_window: FakeWindow
 ) -> None:
-    """New readings appear on the next poll."""
+    """All readings come from OP_SENSORS (62), not one request per sensor."""
+    sent = len(fake_window.requests)
     fake_window.state[4] = 19.0
     await _poll(hass)
+    ops = fake_window.ops()[sent:]
+    assert 62 in ops
+    assert not set(ops) & {2, 4, 5, 58, 59, 71, 72}
     assert hass.states.get(TEMP).state == "19.0"
 
 
-async def test_light_bad_color_reply(
+async def test_sensors_fall_back_to_single_reads(
     hass: HomeAssistant, setup_integration: MockConfigEntry, fake_window: FakeWindow
 ) -> None:
-    """Unknown or invalid colour numbers keep the previous colour."""
-    fake_window.state[68] = 42
+    """Devices without OP_SENSORS are read one by one."""
+    fake_window.error_ops = {62}
+    fake_window.state[4] = 18.0
     await _poll(hass)
-    assert hass.states.get(LIGHT).attributes["rgb_color"] == (0, 0, 255)
-    fake_window.state[68] = "x"
+    assert 4 in fake_window.ops()
+    assert hass.states.get(TEMP).state == "18.0"
+
+
+async def test_zero_temperature_and_humidity_are_discarded(
+    hass: HomeAssistant, setup_integration: MockConfigEntry, fake_window: FakeWindow
+) -> None:
+    """0.0 °C with 0.0 % together is a bad reading: the last values stay."""
+    fake_window.state[4] = 0.0
+    fake_window.state[5] = 0.0
+    await _poll(hass)
+    assert hass.states.get(TEMP).state == "22.5"
+    assert hass.states.get(HUMIDITY).state == "48.0"
+    # Also when read one by one.
+    fake_window.error_ops = {62}
     await _poll(hass, 40)
-    assert hass.states.get(LIGHT).attributes["rgb_color"] == (0, 0, 255)
-    fake_window.state[66] = 0
+    assert hass.states.get(TEMP).state == "22.5"
+    fake_window.state[4] = 21.0
+    fake_window.state[5] = 45.0
     await _poll(hass, 60)
-    assert hass.states.get(LIGHT).state == "off"
+    assert hass.states.get(TEMP).state == "21.0"
+
+
+async def test_error_reply_is_not_reported_as_token_problem(
+    hass: HomeAssistant,
+    setup_integration: MockConfigEntry,
+    fake_window: FakeWindow,
+    caplog,
+) -> None:
+    """{"error": ..., "ack": false} is an operation error, not a rejected token."""
+    fake_window.error_ops = {62, 4}
+    await _poll(hass)
+    assert hass.states.get(TEMP).state == STATE_UNAVAILABLE
+    assert "answered operation 4 with an error" in caplog.text
+    assert "home token may have changed" not in caplog.text
+    # Other entities of the same device keep working.
+    assert hass.states.get(COVER).state == "open"
+
+
+async def test_sensor_without_data_is_unavailable_and_logged_once(
+    hass: HomeAssistant,
+    setup_integration: MockConfigEntry,
+    fake_window: FakeWindow,
+    caplog,
+) -> None:
+    """A device that has no such reading answers empty: logged once."""
+    fake_window.error_ops = {62}
+    fake_window.empty_ops = {4}
+    await _poll(hass)
+    await _poll(hass, 40)
+    assert hass.states.get(TEMP).state == STATE_UNAVAILABLE
+    assert caplog.text.count("answered operation 4 without data") == 1
+    assert "Temperatura (127.0.0.1) is not responding" not in caplog.text
+    assert hass.states.get(COVER).state == "open"
+
+
+async def test_ip_sensor(
+    hass: HomeAssistant, setup_integration: MockConfigEntry
+) -> None:
+    """Each device shows its IP as a diagnostic sensor."""
+    assert hass.states.get("sensor.salon_ventana_ip").state == "127.0.0.1"
+    assert hass.states.get("sensor.cocina_ventana_ip").state == "127.0.0.2"
+    entry = er.async_get(hass).async_get("sensor.salon_ventana_ip")
+    assert entry.entity_category is er.EntityCategory.DIAGNOSTIC
 
 
 async def test_extra_readings_are_created_disabled(
     hass: HomeAssistant, fake_window: FakeWindow, aioclient_mock
 ) -> None:
     """Ops shown by other entities or undocumented exist but are not polled."""
-    from homeassistant.helpers import entity_registry as er
-
-    from .simulator import cloud_buildings
-
     data = cloud_buildings()
-    data[0]["Home"]["Rooms"][0]["Windows"][0]["Sensors"] = [
+    _full(data)["Sensors"] = [
         {"Op": op, "Value": 0} for op in (2, "4", 6, 55, 66, 68, 74, 503, 605, 613)
     ]
-    aioclient_mock.clear_requests()
-    aioclient_mock.get(
-        "https://www.mysmartwindow.com:33332/hope/v3/users/buildings",
-        json={"Remote_Data": {"Creator_Buildings": data}},
-    )
-    entry = MockConfigEntry(
-        domain="mysmartwindow",
-        data={"cloud_token": "t", "devices": data},
-        minor_version=2,
-    )
-    entry.add_to_hass(hass)
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
+    entry = await _setup(hass, aioclient_mock, data)
 
-    assert sorted(hass.states.async_entity_ids("sensor")) == [
-        "sensor.salon_ventana_apertura",
-        "sensor.salon_ventana_temperatura",
-    ]
     registry = er.async_get(hass)
     sensors = {
         e.entity_id: e.disabled_by
         for e in er.async_entries_for_config_entry(registry, entry.entry_id)
-        if e.domain == "sensor"
+        if e.domain == "sensor" and not e.entity_id.endswith("_ip")
     }
     disabled = er.RegistryEntryDisabler.INTEGRATION
     assert sensors == {
+        # From the enabled services S1, S2 and S7.
         "sensor.salon_ventana_apertura": None,
         "sensor.salon_ventana_temperatura": None,
+        "sensor.salon_ventana_humedad": None,
+        "sensor.salon_ventana_co2": None,
+        "sensor.salon_ventana_voc": None,
+        "sensor.salon_ventana_iaq": None,
+        "sensor.salon_ventana_presion": None,
         "sensor.salon_ventana_posicion_persiana": disabled,
         "sensor.salon_ventana_estado_ventana": disabled,
         "sensor.salon_ventana_estado_led": disabled,
@@ -389,24 +590,33 @@ async def test_extra_readings_are_created_disabled(
     assert not set(fake_window.ops()) & {74, 503, 605, 613}
 
 
+async def test_readings_of_disabled_services_are_not_enabled(
+    hass: HomeAssistant, fake_window: FakeWindow, aioclient_mock
+) -> None:
+    """A reading listed by the cloud whose service is disabled stays disabled."""
+    data = cloud_buildings()
+    _full(data)["Configuration"]["e_services"] = '["S3","S13"]'
+    entry = await _setup(hass, aioclient_mock, data)
+    registry = er.async_get(hass)
+    enabled = sorted(
+        e.entity_id
+        for e in er.async_entries_for_config_entry(registry, entry.entry_id)
+        if e.domain == "sensor" and e.disabled_by is None
+    )
+    assert enabled == ["sensor.cocina_ventana_ip", "sensor.salon_ventana_ip"]
+    # No light and no tilt-and-turn switch without S9 and S5.
+    assert hass.states.get(LIGHT) is None
+    assert hass.states.get(SWITCH) is None
+
+
 async def test_sensor_without_op_is_skipped(
     hass: HomeAssistant, fake_window: FakeWindow, aioclient_mock
 ) -> None:
     """Malformed sensor entries from the cloud are ignored."""
-    from .simulator import cloud_buildings
-
     data = cloud_buildings()
-    data[0]["Home"]["Rooms"][0]["Windows"][0]["Sensors"] = [{"Value": 1}, "x"]
-    data[0]["Home"]["Rooms"][1]["Windows"][0]["Sensors"] = None
-    aioclient_mock.clear_requests()
-    aioclient_mock.get(
-        "https://www.mysmartwindow.com:33332/hope/v3/users/buildings",
-        json={"Remote_Data": {"Creator_Buildings": data}},
-    )
-    entry = MockConfigEntry(
-        domain="mysmartwindow", data={"cloud_token": "t", "devices": data}
-    )
-    entry.add_to_hass(hass)
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-    assert hass.states.async_entity_ids("sensor") == []
+    _full(data)["Sensors"] = [{"Value": 1}, "x", {"Op": True}]
+    _basic(data)["Sensors"] = None
+    await _setup(hass, aioclient_mock, data)
+    names = hass.states.async_entity_ids("sensor")
+    assert "sensor.salon_ventana_temperatura" in names
+    assert not [n for n in names if "sensor_" in n.removeprefix("sensor.")]

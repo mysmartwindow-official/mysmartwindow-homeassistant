@@ -14,7 +14,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.mysmartwindow.const import CLOUD_API_URL, DOMAIN
 
-from .simulator import FakeWindow, cloud_buildings
+from .simulator import FULL_ID, FakeWindow, cloud_buildings
 
 TEMP = "sensor.salon_ventana_temperatura"
 
@@ -50,10 +50,10 @@ async def test_new_ip_is_picked_up(
 
     # The cloud (fixture) reports 127.0.0.1: the device is reached there.
     assert hass.states.get(TEMP).state == "22.5"
-    assert registry.async_get(old.entity_id).unique_id == "WIN-EVO-1-4"
+    assert registry.async_get(old.entity_id).unique_id == f"{FULL_ID}-4"
     window = entry.data["devices"][0]["Home"]["Rooms"][0]["Windows"][0]
     assert window["Ip"] == "127.0.0.1"
-    assert len(hass.states.async_entity_ids("sensor")) == 3
+    assert len(hass.states.async_entity_ids("sensor")) == 9
 
 
 async def test_new_home_token_is_picked_up(
@@ -106,7 +106,7 @@ async def test_empty_cloud_answer_keeps_saved_data(
     aioclient_mock.get(CLOUD_API_URL, json={"Remote_Data": {"Creator_Buildings": []}})
     entry = _entry(cloud_buildings())
     await _setup(hass, entry)
-    assert len(hass.states.async_entity_ids()) == 7
+    assert len(hass.states.async_entity_ids()) == 13
     assert entry.data["devices"] == cloud_buildings()
 
 
@@ -116,7 +116,7 @@ async def test_entry_without_token_uses_saved_data(
     """Entries without a token are set up from the saved data."""
     entry = MockConfigEntry(domain=DOMAIN, data={"devices": cloud_buildings()})
     await _setup(hass, entry)
-    assert len(hass.states.async_entity_ids()) == 7
+    assert len(hass.states.async_entity_ids()) == 13
 
 
 async def test_rejected_then_recovers(

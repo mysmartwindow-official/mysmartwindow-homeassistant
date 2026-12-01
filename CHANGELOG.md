@@ -1,5 +1,55 @@
 # Changelog
 
+## 1.0.7
+
+### Breaking changes
+- Only the supported models are added: Connect-1 (EB101, EB100, EB110),
+  Connect-2 (AC100, AC110), Connect-2 Security (AC200, AC210), C-Evo (CE100,
+  CE200), Elite (SA110), C-Pulsar (CP100, CP110) and C-Smart (SM100, SM110).
+  Devices of other models (e.g. C-Wall) and their entities are removed, with
+  one warning in the log.
+- Entities follow the services enabled for each device in the cloud
+  (`Configuration.e_services`): blind only with S3, light only with S9,
+  tilt-and-turn switch only with S5. Entities of services a device does not
+  have are removed.
+- The light is on/off. Devices with colours (they report op 68) offer the 8
+  colours of the app as effects (`effect: Verde`); `rgb_color` is no longer
+  accepted. Update automations that set a colour.
+- Pressure is shown in hPa (devices report Pa). Home Assistant may ask to fix
+  the statistics unit of the pressure sensor once.
+
+### Fixed
+- Commands to devices that confirm only when done (about 4 s) timed out and
+  marked the device unavailable. Commands now wait up to 10 seconds; periodic
+  reads still 4.
+- A new command while the blind was moving (`{"ack": false}`) was reported as
+  a changed home token. It is now an error shown to the user ("busy").
+- Temperature and humidity readings of 0.0 together are discarded.
+
+### Changed
+- The blind shows its movement live: after a command its position is read
+  about every second until it stops (at most 90 s).
+- If several commands are sent to the same entity while the device is busy,
+  only the latest one is sent.
+- Commands that fail raise an error in the UI or automation (not responding,
+  busy, not supported).
+- All sensors of a device are read with one request (op 62), falling back to
+  single reads on devices that do not support it.
+- Sensors are created from the enabled services (S1 opening, S2 temperature and
+  humidity, S7 CO₂, VOC, IAQ and pressure). Other readings listed by the cloud
+  are still created disabled.
+- The device page shows the model, firmware and MAC address; a diagnostic
+  sensor shows the IP.
+- Device data is refreshed from the cloud every 6 hours and a few minutes
+  after a device stops answering (at most every 10 minutes), reloading the
+  integration only if something relevant changed (IP, token, names, services,
+  firmware).
+- Changing the LED colour while it is on no longer sends "on" first.
+
+### Development
+- 90 automated tests (97% coverage); the simulated device now answers op 62,
+  busy replies and moving blinds, with real device ids.
+
 ## 1.0.6
 
 ### Fixed

@@ -9,10 +9,20 @@ and their credentials.
 
 ## Supported devices
 
-| Device | Blind | Tilt-and-turn window | LED | Sensors |
-|---|---|---|---|---|
-| Evolution Smart Switch (IOTF7875) | ✓ | ✓ | ✓ | temperature, humidity, CO₂, VOC, IAQ, pressure |
-| Basic Smart Switch (IOTF4576) | ✓ | – | – | – |
+| Family | Models |
+|---|---|
+| Connect-1 | EB101, EB100, EB110 |
+| Connect-2 | AC100, AC110 |
+| Connect-2 Security | AC200, AC210 |
+| C-Evo | CE100, CE200 |
+| Elite | SA110 |
+| C-Pulsar | CP100, CP110 |
+| C-Smart | SM100, SM110 |
+
+The model is the first five characters of the device id (e.g. `AC110…`).
+Other devices of the account (for example C-Wall) are not added. What each
+device offers depends on the services enabled for it in the MySmartWindow
+cloud (see the table under Configuration).
 
 ## Requirements
 
@@ -43,14 +53,18 @@ Each window appears as one device with its entities:
 
 | Entity | When | Notes |
 |---|---|---|
-| Cover | every window | open, close, stop, set position |
+| Cover | blind motor (S3) | open, close, stop; position and live movement with telemetry (S13) |
 | Switch | tilt-and-turn motor (S5) | on = open, off = close |
-| Light | LED (S9) | 8 colours; any colour is mapped to the closest one |
-| Sensors | as reported by the device | updated every 15 s |
+| Light | LED (S9) | on/off; the 8 colours of the app as effects on devices that have them |
+| Sensors | opening (S1), temperature and humidity (S2), CO₂, VOC, IAQ and pressure (S7) | read together every 15 s |
+| IP | every device | diagnostic |
+
+The device page shows the model, firmware and MAC address.
 
 Device IPs and credentials are refreshed from the cloud every time Home
-Assistant starts or the integration is reloaded, so IP changes and new devices
-are picked up automatically.
+Assistant starts or the integration is reloaded, every 6 hours, and a few
+minutes after a device stops answering, so IP changes and new devices are
+picked up automatically.
 
 ## Moving from the old repository
 
@@ -67,6 +81,8 @@ longer maintained. The integration keeps the same internal name
 
 - **Entities are "unavailable"**: the device is not answering. Check that it is
   powered and on the same network as Home Assistant.
+- **"is busy" when moving a blind**: the device refuses a new position while
+  the blind is still moving. Wait until it stops or press stop first.
 - **Log says "the home token may have changed"**: reload the integration
   (Settings → Devices & services → MySmartWindow → ⋮ → Reload). If it persists,
   remove the integration and add it again with a new access token.
@@ -102,6 +118,11 @@ Integración para controlar dispositivos MySmartWindow (persianas, ventanas
 oscilobatientes, LED y sensores ambientales) desde Home Assistant. Tras el alta,
 la comunicación con los dispositivos es **local**; la nube solo se usa para
 obtener la lista de dispositivos y sus credenciales.
+
+**Dispositivos compatibles:** Connect-1 (EB101, EB100, EB110), Connect-2
+(AC100, AC110), Connect-2 Security (AC200, AC210), C-Evo (CE100, CE200), Elite
+(SA110), C-Pulsar (CP100, CP110) y C-Smart (SM100, SM110). Los demás (por
+ejemplo C-Wall) no se añaden.
 
 **Instalación:** en HACS, busca **MySmartWindow**, descárgala y reinicia Home
 Assistant.

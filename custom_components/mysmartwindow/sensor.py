@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import time
 from datetime import timedelta
 from typing import Any
 
@@ -12,13 +14,32 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import PERCENTAGE, UnitOfTemperature
+from homeassistant.const import (
+    PERCENTAGE,
+    EntityCategory,
+    UnitOfPressure,
+    UnitOfTemperature,
+)
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import POLLING_INTERVAL, SENSOR_OPS
+from .const import (
+    COMMANDS,
+    POLLING_INTERVAL,
+    SENSOR_OPS,
+    SENSORS_CACHE,
+    SERVICE_SENSOR_OPS,
+)
 from .entity import MySmartWindowEntity
-from .helpers import DEFAULT_WINDOW_NAME, iter_windows
+from .helpers import (
+    DEFAULT_WINDOW_NAME,
+    iter_windows,
+    sensor_op,
+    window_sensor_ops,
+    window_services,
+    window_title,
+)
+from .protocol import async_send
 
 SCAN_INTERVAL = timedelta(seconds=POLLING_INTERVAL)
 
@@ -28,7 +49,12 @@ _LOGGER = logging.getLogger(__name__)
 # 2027.8) and UnitOfRatio.PARTS_PER_MILLION (not available in older releases).
 PARTS_PER_MILLION = "ppm"
 
-# op -> (label, device class, unit, state class). Units are only set where the
+OP_SENSORS = COMMANDS["OP_SENSORS"]["op"]
+OP_TEMPERATURE = COMMANDS["TEMPERATURE"]["op"]
+OP_HUMIDITY = COMMANDS["HUMEDITY"]["op"]
+OP_PRESSURE = COMMANDS["BAROMETRO"]["op"]
+
+# op -> (label, device class, unit). Units are only set where the
 # documentation is unambiguous; the rest stay unitless until confirmed.
 SENSOR_TYPES: dict[int, tuple[str, SensorDeviceClass | None, str | None]] = {
     2: ("Apertura", None, None),
@@ -37,7 +63,7 @@ SENSOR_TYPES: dict[int, tuple[str, SensorDeviceClass | None, str | None]] = {
     58: ("CO2", SensorDeviceClass.CO2, PARTS_PER_MILLION),
     59: ("VOC", None, None),
     71: ("IAQ", None, None),
-    72: ("Presion", None, None),
+    72: ("Presion", SensorDeviceClass.PRESSURE, UnitOfPressure.HPA),
     # Disabled by default: already shown by the cover, switch and light.
     6: ("Posicion persiana", None, None),
     55: ("Estado ventana", None, None),
@@ -47,33 +73,106 @@ SENSOR_TYPES: dict[int, tuple[str, SensorDeviceClass | None, str | None]] = {
     74: ("Micro apertura", None, None),
 }
 
+# Numeric readings kept as statistics.
+MEASUREMENT_OPS = (4, 5, 58, 59, 71, 72)
 
-def sensor_op(sensor: dict[str, Any]) -> int | None:
-    """Return the operation of a cloud sensor entry as an int, if any."""
-    op = sensor.get("Op")
-    if isinstance(op, str) and op.isdigit():
-        return int(op)
-    return op if isinstance(op, int) else None
+
+def pressure_hpa(value: Any) -> float | None:
+    """Devices report pressure in Pa (e.g. 101784); some firmwares in hPa."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if number > 2000:
+        number /= 100
+    return round(number, 1)
+
+
+class SensorReader:
+    """Read all the sensors of one window with a single OP_SENSORS request.
+
+    The reply ``{"data": [{"op": 4, "value": 22.1, "ack": true}, ...]}`` is
+    shared by every sensor of the window for SENSORS_CACHE seconds, so a
+    poll cycle costs one request instead of one per sensor.
+    """
+
+    def __init__(self, host: str, bearer: str) -> None:
+        """Initialise for one device."""
+        self._host = host
+        self._bearer = bearer
+        self._lock = asyncio.Lock()
+        self._time = 0.0
+        self._response: dict[str, Any] | None = None
+        self._values: dict[int, Any] = {}
+
+    async def async_read(self) -> tuple[dict[str, Any] | None, dict[int, Any]]:
+        """Return the raw reply (None = offline) and the values by op."""
+        async with self._lock:
+            if time.monotonic() - self._time >= SENSORS_CACHE:
+                self._response = await async_send(
+                    self._host, self._bearer, OP_SENSORS, newline=True, poll=True
+                )
+                self._values = self._parse(self._response)
+                self._time = time.monotonic()
+            return self._response, self._values
+
+    @staticmethod
+    def _parse(response: dict[str, Any] | None) -> dict[int, Any]:
+        values: dict[int, Any] = {}
+        data = response.get("data") if isinstance(response, dict) else None
+        if not isinstance(data, list):
+            return values
+        for item in data:
+            if not isinstance(item, dict) or item.get("ack") is False:
+                continue
+            op = sensor_op({"Op": item.get("op")})
+            if op is not None and "value" in item:
+                values[op] = item["value"]
+        # Some devices answer temperature and humidity 0.0 together now and
+        # then: a reading that cannot be real, so it is skipped.
+        if values.get(OP_TEMPERATURE) == 0 and values.get(OP_HUMIDITY) == 0:
+            values.pop(OP_TEMPERATURE)
+            values.pop(OP_HUMIDITY)
+            values[-1] = True  # marker: the device answered
+        return values
 
 
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
-    """Set up one sensor per reading reported by the cloud.
+    """Set up the sensors of each window.
 
-    Only the readings in SENSOR_OPS are enabled by default; the rest are
-    created disabled so that they are not polled unless the user enables them.
+    Readings of the enabled services (S1 opening, S2 temperature/humidity,
+    S7 air quality) are created enabled. Other operations listed by the cloud
+    are created disabled so that they are not polled unless the user enables
+    them. Each window also gets a diagnostic sensor with its IP.
     """
-    entities = []
+    enabled: list[SensorEntity] = []
+    disabled: list[SensorEntity] = []
     for home, room_name, window in iter_windows(entry.data.get("devices", [])):
-        sensors = window.get("Sensors")
-        if not isinstance(sensors, list):
-            continue
-        for sensor in sensors:
-            if isinstance(sensor, dict) and sensor_op(sensor) is not None:
-                entities.append(MySmartWindowSensor(window, sensor, home, room_name))
-    enabled = [e for e in entities if e.entity_registry_enabled_default]
-    disabled = [e for e in entities if not e.entity_registry_enabled_default]
+        service_ops = [
+            op
+            for service in window_services(window)
+            for op in SERVICE_SENSOR_OPS.get(service, ())
+        ]
+        ops = list(dict.fromkeys(service_ops + window_sensor_ops(window)))
+        reader = SensorReader(window.get("Ip") or "0.0.0.0", home.get("Bearer", ""))
+        initial = {
+            sensor_op(s): s.get("Value")
+            for s in window.get("Sensors") or []
+            if isinstance(s, dict)
+        }
+        for op in ops:
+            sensor = MySmartWindowSensor(
+                window, op, home, room_name, reader, initial.get(op)
+            )
+            sensor._attr_entity_registry_enabled_default = (
+                op in SENSOR_OPS and op in service_ops
+            )
+            (enabled if sensor.entity_registry_enabled_default else disabled).append(
+                sensor
+            )
+        enabled.append(MySmartWindowIpSensor(window, home, room_name))
     if enabled:
         async_add_entities(enabled, update_before_add=True)
     if disabled:
@@ -88,30 +187,70 @@ class MySmartWindowSensor(MySmartWindowEntity, SensorEntity):
     def __init__(
         self,
         window: dict[str, Any],
-        sensor: dict[str, Any],
+        op: int,
         home: dict[str, Any],
         room_name: str,
+        reader: SensorReader,
+        initial: Any = None,
     ) -> None:
         """Initialise the sensor."""
         super().__init__(window, home, room_name)
-        self._op = sensor_op(sensor)
-        label, device_class, unit = SENSOR_TYPES.get(
-            self._op, (f"Sensor {self._op}", None, None)
-        )
-        self._attr_entity_registry_enabled_default = self._op in SENSOR_OPS
+        self._op = op
+        self._reader = reader
+        label, device_class, unit = SENSOR_TYPES.get(op, (f"Sensor {op}", None, None))
         window_name = window.get("Name") or DEFAULT_WINDOW_NAME
         self._attr_name = f"{room_name} - {window_name} - {label}"
         # Stable across IP changes (migrated from "<ip>-<op>" in 1.0.6).
-        self._attr_unique_id = f"{self._window_id}-{self._op}"
+        self._attr_unique_id = f"{self._window_id}-{op}"
         self._attr_device_class = device_class
         self._attr_native_unit_of_measurement = unit
-        if isinstance(sensor.get("Value"), (int, float)):
+        if op in MEASUREMENT_OPS or isinstance(initial, (int, float)):
             self._attr_state_class = SensorStateClass.MEASUREMENT
-        self._attr_native_value = sensor.get("Value")
+        self._attr_native_value = self._convert(initial)
+
+    def _convert(self, value: Any) -> Any:
+        if value is None:
+            return None
+        if self._op == OP_PRESSURE:
+            return pressure_hpa(value)
+        return value
 
     async def async_update(self) -> None:
-        """Read the current value."""
-        response = await self._async_request(self._op, newline=True, poll=True)
-        if response is None or "value" not in response:
+        """Read the current value (all sensors at once, one by one as fallback)."""
+        response, values = await self._reader.async_read()
+        if response is None:
+            self._handle_response(self._op, None)
             return
-        self._attr_native_value = response["value"]
+        if self._op in values:
+            self._set_problem(None, self._op)
+            self._attr_native_value = self._convert(values[self._op])
+            return
+        if values.get(-1) and self._op in (OP_TEMPERATURE, OP_HUMIDITY):
+            # Discarded 0.0 reading: keep the last value.
+            self._set_problem(None, self._op)
+            return
+        # The device does not support OP_SENSORS or left this reading out.
+        single = await self._async_request(self._op, newline=True, poll=True)
+        if single is None or "value" not in single:
+            return
+        value = single["value"]
+        if self._op in (OP_TEMPERATURE, OP_HUMIDITY) and value == 0:
+            return
+        self._attr_native_value = self._convert(value)
+
+
+class MySmartWindowIpSensor(MySmartWindowEntity, SensorEntity):
+    """IP address of the device (diagnostic, from the cloud)."""
+
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_should_poll = False
+    _attr_icon = "mdi:ip-network"
+
+    def __init__(
+        self, window: dict[str, Any], home: dict[str, Any], room_name: str
+    ) -> None:
+        """Initialise the sensor."""
+        super().__init__(window, home, room_name)
+        self._attr_name = f"{window_title(room_name, window)} - IP"
+        self._attr_unique_id = f"{self._window_id}-ip"
+        self._attr_native_value = window.get("Ip")

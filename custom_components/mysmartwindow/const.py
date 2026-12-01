@@ -12,7 +12,10 @@ SOCKET_PORT = 443
 # Kept short so that one request (connect + read) stays under the 10 s after
 # which Home Assistant warns that an entity update is slow.
 CONNECT_TIMEOUT = 4  # seconds
-READ_TIMEOUT = 4  # seconds
+READ_TIMEOUT = 4  # seconds (periodic reads)
+# Commands get longer: some devices only confirm once the action is done (the
+# C-Wall LED answers after its ~4 s animation).
+COMMAND_READ_TIMEOUT = 10  # seconds
 READ_LIMIT = 1024  # bytes
 
 # The devices (ESP32) cannot handle several connections at once: requests to
@@ -25,11 +28,61 @@ OFFLINE_BACKOFF = 10  # seconds
 
 POLLING_INTERVAL = 15  # seconds
 
+# The device list (IPs, home token, services, firmware) is fetched again from
+# the cloud every few hours, and sooner when a device stops answering for a
+# few minutes (e.g. it got a new IP), at most once per CLOUD_REFRESH_MIN_GAP.
+CLOUD_REFRESH_INTERVAL = 6 * 3600  # seconds
+OFFLINE_REFRESH_DELAY = 180  # seconds
+CLOUD_REFRESH_MIN_GAP = 600  # seconds
+
+# After a blind command its position is read every TRACK_INTERVAL seconds
+# until it stops changing (TRACK_STABLE_READS equal reads) or TRACK_MAX
+# seconds have passed, so Home Assistant shows the blind moving.
+TRACK_INTERVAL = 1  # seconds
+TRACK_STABLE_READS = 3
+TRACK_MAX = 90  # seconds
+
+# All sensors of a window are read with one OP_SENSORS request; its reply is
+# shared by the sensors of that window for this long.
+SENSORS_CACHE = 5  # seconds
+
 PLATFORMS = ["cover", "sensor", "light", "switch"]
 
-# Service codes reported by the cloud for each window.
+# Models supported by this integration (first 5 characters of Id_Window:
+# family + model). Other devices (e.g. C-Wall) are not created.
+SUPPORTED_MODELS: dict[str, str] = {
+    "EB101": "Connect-1 Limitado",
+    "EB100": "Connect-1",
+    "EB110": "Connect-1 Plus",
+    "AC100": "Connect-2",
+    "AC110": "Connect-2 Plus",
+    "AC200": "Connect-2 Security",
+    "AC210": "Connect-2 Security+",
+    "CE100": "C-Evo",
+    "CE200": "C-Evo Security",
+    "SA110": "Elite",
+    "CP100": "C-Pulsar",
+    "CP110": "C-Pulsar Plus",
+    "SM100": "C-Smart",
+    "SM110": "C-Smart Plus",
+}
+
+# Service codes reported by the cloud for each window (only the ones in the
+# public API documentation are used).
+SERVICE_OPENING = "S1"  # opening sensor (op 2)
+SERVICE_CLIMATE = "S2"  # temperature and humidity (ops 4, 5)
+SERVICE_BLIND = "S3"  # blind motor
 SERVICE_OSCILO = "S5"  # tilt-and-turn window motor
+SERVICE_AIR = "S7"  # CO2, VOC, IAQ, pressure (ops 58, 59, 71, 72)
 SERVICE_LED = "S9"
+SERVICE_BLIND_POSITION = "S13"  # blind position (ops 6, 63)
+
+# Readings provided by each service.
+SERVICE_SENSOR_OPS: dict[str, tuple[int, ...]] = {
+    SERVICE_OPENING: (2,),
+    SERVICE_CLIMATE: (4, 5),
+    SERVICE_AIR: (58, 59, 71, 72),
+}
 
 # Operation codes (see MySmartWindow IOT API training pages).
 COMMANDS = {

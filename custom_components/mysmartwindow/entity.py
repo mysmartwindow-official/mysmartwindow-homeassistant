@@ -5,14 +5,36 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from homeassistant.core import CALLBACK_TYPE, callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import Entity
+from homeassistant.helpers.event import async_call_later
 
-from .const import DOMAIN
-from .helpers import window_title
-from .protocol import async_send
+from .const import DOMAIN, OFFLINE_REFRESH_DELAY
+from .helpers import model_code, model_name, window_title
+from .protocol import Superseded, async_send
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def window_device_info(window: dict[str, Any], room_name: str) -> DeviceInfo:
+    """Return the device registry data of a window."""
+    info = DeviceInfo(
+        identifiers={(DOMAIN, window["Id_Window"])},
+        name=window_title(room_name, window),
+        manufacturer="MySmartWindow",
+        model=model_name(window),
+        model_id=model_code(window),
+    )
+    firmware = window.get("Firmware")
+    if isinstance(firmware, str) and firmware:
+        info["sw_version"] = firmware
+    mac = window.get("Mac")
+    if isinstance(mac, str) and mac:
+        info["connections"] = {(dr.CONNECTION_NETWORK_MAC, dr.format_mac(mac))}
+    return info
 
 
 class MySmartWindowEntity(Entity):
@@ -27,14 +49,15 @@ class MySmartWindowEntity(Entity):
         self._window_id: str = window["Id_Window"]
         self._host: str = window.get("Ip") or "0.0.0.0"
         self._bearer: str = home.get("Bearer", "")
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, self._window_id)},
-            name=window_title(room_name, window),
-            manufacturer="MySmartWindow",
-            model="Smart Window",
-        )
+        self._attr_device_info = window_device_info(window, room_name)
+        self._command_seq = 0
+        self._offline_unsub: CALLBACK_TYPE | None = None
 
     _problem: str | None = None
+
+    async def async_will_remove_from_hass(self) -> None:
+        """Cancel the pending cloud refresh check."""
+        self._cancel_offline_check()
 
     async def _async_request(
         self,
@@ -45,7 +68,7 @@ class MySmartWindowEntity(Entity):
         poll: bool = False,
         track: bool = True,
     ) -> dict[str, Any] | None:
-        """Send an operation and keep ``available`` in sync with the reply.
+        """Send a read and keep ``available`` in sync with the reply.
 
         Returns None when the device does not answer, rejects the request
         (``{"ack": false}``, e.g. the home token changed) or answers with an
@@ -61,6 +84,12 @@ class MySmartWindowEntity(Entity):
             if not response or response.get("ack") is False:
                 return None
             return response
+        return self._handle_response(op, response)
+
+    def _handle_response(
+        self, op: int, response: dict[str, Any] | None
+    ) -> dict[str, Any] | None:
+        """Update availability from a reply; return it only if it has data."""
         if response is None:
             problem: str | None = "offline"
         elif not response:
@@ -72,7 +101,11 @@ class MySmartWindowEntity(Entity):
             problem = None
         if problem == "empty":
             response = None
+        self._set_problem(problem, op)
+        return response
 
+    def _set_problem(self, problem: str | None, op: int) -> None:
+        """Log once per change and update availability."""
         if problem != self._problem:
             if problem == "offline":
                 _LOGGER.warning(
@@ -102,5 +135,78 @@ class MySmartWindowEntity(Entity):
             else:
                 _LOGGER.info("%s (%s) is responding again", self._attr_name, self._host)
             self._problem = problem
+            if problem == "offline":
+                self._schedule_offline_check()
+            else:
+                self._cancel_offline_check()
         self._attr_available = problem is None
-        return response
+
+    async def _async_command(self, op: int, args: Any = None) -> bool:
+        """Send a command; return False if a newer command replaced it.
+
+        Commands wait for the device to be free (one request at a time). If
+        the user sends another command to this entity meanwhile, only the
+        latest one is sent. Raises HomeAssistantError when the device does
+        not answer, is busy (``{"ack": false}``, e.g. a new position while
+        the blind is moving) or does not support the operation.
+        """
+        self._command_seq += 1
+        seq = self._command_seq
+        try:
+            response = await async_send(
+                self._host,
+                self._bearer,
+                op,
+                args,
+                superseded=lambda: seq != self._command_seq,
+            )
+        except Superseded:
+            _LOGGER.debug("%s: op %s replaced by a newer command", self._attr_name, op)
+            return False
+        if response is None:
+            self._set_problem("offline", op)
+            self.async_write_ha_state()
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="not_responding",
+                translation_placeholders={"name": str(self._attr_name)},
+            )
+        if response.get("ack") is False:
+            # Not a token problem: the token is checked by the periodic reads.
+            key = "not_supported" if "error" in response else "busy"
+            _LOGGER.debug("%s: op %s refused: %s", self._attr_name, op, response)
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key=key,
+                translation_placeholders={"name": str(self._attr_name)},
+            )
+        if self._problem == "offline":
+            self._set_problem(None, op)
+        return True
+
+    @callback
+    def _schedule_offline_check(self) -> None:
+        """Ask the cloud for new data if the device stays offline a while.
+
+        A device that got a new IP from the router stops answering; the cloud
+        knows the new one.
+        """
+        if self._offline_unsub is not None or self.hass is None:
+            return
+        self._offline_unsub = async_call_later(
+            self.hass, OFFLINE_REFRESH_DELAY, self._async_offline_check
+        )
+
+    @callback
+    def _cancel_offline_check(self) -> None:
+        if self._offline_unsub is not None:
+            self._offline_unsub()
+            self._offline_unsub = None
+
+    async def _async_offline_check(self, _now: Any) -> None:
+        self._offline_unsub = None
+        if self._problem != "offline" or self.platform is None:
+            return
+        refresher = getattr(self.platform.config_entry, "runtime_data", None)
+        if refresher is not None:
+            await refresher.async_refresh(f"{self._attr_name} is not responding")

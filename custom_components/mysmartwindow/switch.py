@@ -47,13 +47,15 @@ class MySmartWindowSwitch(MySmartWindowEntity, SwitchEntity):
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Open the window."""
-        await self._async_request(COMMANDS["WINDOW OPEN"]["op"])
+        if not await self._async_command(COMMANDS["WINDOW OPEN"]["op"]):
+            return
         self._attr_is_on = True
         self.async_write_ha_state()
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Close the window."""
-        await self._async_request(COMMANDS["WINDOW CLOSE"]["op"])
+        if not await self._async_command(COMMANDS["WINDOW CLOSE"]["op"]):
+            return
         self._attr_is_on = False
         self.async_write_ha_state()
 
