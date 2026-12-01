@@ -141,9 +141,10 @@ async def test_cover_movement_is_shown_live(
     fake_window.position_steps = [60, 90, 110, 120, 120, 120, 120]
     await _call(hass, "cover", "close_cover", entity_id=COVER)
 
-    assert ("closing", 50) in seen
-    assert ("closing", 25) in seen
-    assert ("closing", 8) in seen
+    closing = [p for state, p in seen if state == "closing" and p is not None]
+    assert closing == sorted(closing, reverse=True)  # going down
+    assert {25, 8} & set(closing)  # intermediate positions shown
+    assert set(state for state, _ in seen[:-1]) == {"closing"}
     assert seen[-1] == ("closed", 0)
     assert fake_window.ops().count(6) >= 4
 

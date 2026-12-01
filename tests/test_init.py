@@ -399,3 +399,49 @@ async def test_cloud_refresh_without_token(
     calls = aioclient_mock.call_count
     await entry.runtime_data.async_refresh("test", force=True)
     assert aioclient_mock.call_count == calls
+
+
+async def test_offline_check_repeats_until_the_cloud_is_asked(
+    hass: HomeAssistant, setup_integration: MockConfigEntry, fake_window, aioclient_mock
+) -> None:
+    """If asking the cloud was too soon, the device keeps checking later."""
+    from unittest.mock import patch
+
+    calls = aioclient_mock.call_count
+    fake_window.mode = "silent"
+    with patch("custom_components.mysmartwindow.refresher.CLOUD_REFRESH_MIN_GAP", 1e9):
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=20))
+        await hass.async_block_till_done(wait_background_tasks=True)
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=4))
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert aioclient_mock.call_count == calls
+    with patch("custom_components.mysmartwindow.refresher.CLOUD_REFRESH_MIN_GAP", 0):
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=8))
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert aioclient_mock.call_count > calls
+    fake_window.mode = "ok"
+
+
+async def test_new_home_token_is_picked_up_without_restart(
+    hass: HomeAssistant, setup_integration: MockConfigEntry, fake_window, aioclient_mock
+) -> None:
+    """Device linked again (new home token): the cloud is asked and it works again."""
+    from unittest.mock import patch
+
+    fake_window.bearer = "new-home-bearer"
+    data = cloud_buildings()
+    data[0]["Home"]["Bearer"] = "new-home-bearer"
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(CLOUD_API_URL, json={"Remote_Data": {"Creator_Buildings": data}})
+    with patch("custom_components.mysmartwindow.refresher.CLOUD_REFRESH_MIN_GAP", 0):
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=20))
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert hass.states.get("cover.salon_ventana").state == "unavailable"
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=4))
+        await hass.async_block_till_done(wait_background_tasks=True)
+        async_fire_time_changed(
+            hass, dt_util.utcnow() + timedelta(minutes=4, seconds=20)
+        )
+        await hass.async_block_till_done(wait_background_tasks=True)
+    assert setup_integration.data["devices"][0]["Home"]["Bearer"] == "new-home-bearer"
+    assert hass.states.get("cover.salon_ventana").state != "unavailable"

@@ -18,6 +18,10 @@ from .protocol import Superseded, async_send
 
 _LOGGER = logging.getLogger(__name__)
 
+# Problems the cloud may fix: a new IP (offline) or a new home token
+# (rejected), e.g. after the device was linked again or moved to a new router.
+_CLOUD_PROBLEMS = ("offline", "rejected")
+
 
 def window_device_info(window: dict[str, Any], room_name: str) -> DeviceInfo:
     """Return the device registry data of a window."""
@@ -135,7 +139,7 @@ class MySmartWindowEntity(Entity):
             else:
                 _LOGGER.info("%s (%s) is responding again", self._attr_name, self._host)
             self._problem = problem
-            if problem == "offline":
+            if problem in _CLOUD_PROBLEMS:
                 self._schedule_offline_check()
             else:
                 self._cancel_offline_check()
@@ -205,8 +209,12 @@ class MySmartWindowEntity(Entity):
 
     async def _async_offline_check(self, _now: Any) -> None:
         self._offline_unsub = None
-        if self._problem != "offline" or self.platform is None:
+        if self._problem not in _CLOUD_PROBLEMS or self.platform is None:
             return
         refresher = getattr(self.platform.config_entry, "runtime_data", None)
         if refresher is not None:
-            await refresher.async_refresh(f"{self._attr_name} is not responding")
+            await refresher.async_refresh(f"{self._attr_name} is {self._problem}")
+        # Still failing (the cloud had nothing new, or asking again was too
+        # soon): check again later. The refresher spaces out cloud requests.
+        if self._problem in _CLOUD_PROBLEMS and self.hass is not None:
+            self._schedule_offline_check()

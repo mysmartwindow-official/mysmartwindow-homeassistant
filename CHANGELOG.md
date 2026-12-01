@@ -46,7 +46,8 @@
 - The device page shows the model, firmware and MAC address; a diagnostic
   sensor shows the IP.
 - Device data is refreshed from the cloud every 6 hours and a few minutes
-  after a device stops answering (at most every 10 minutes), reloading the
+  after a device stops answering or rejects the home token (checked again
+  every 3 minutes while it lasts, asking the cloud at most every 10 minutes), reloading the
   integration only if something relevant changed (IP, token, names, services,
   firmware).
 - Changing the LED colour while it is on no longer sends "on" first.
