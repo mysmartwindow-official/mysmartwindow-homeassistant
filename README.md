@@ -35,8 +35,15 @@ cloud (see the table under Configuration).
 
 ## Installation
 
-**HACS (recommended):** open HACS, search for **MySmartWindow**, download it and
-restart Home Assistant.
+**HACS (recommended):** in HACS open ⋮ → **Custom repositories**, add
+`https://github.com/mysmartwindow-official/mysmartwindow-homeassistant` with
+category **Integration**, download **MySmartWindow** and restart Home
+Assistant.
+
+> Searching HACS for "MySmartWindow" without adding the custom repository
+> still finds the old `IoTFenster/MySmartWindow` repository, which is no
+> longer maintained. This step will not be needed once HACS lists this
+> repository.
 
 **Manual:** copy `custom_components/mysmartwindow` into the
 `custom_components` folder of your Home Assistant configuration and restart.
@@ -133,8 +140,13 @@ obtener la lista de dispositivos y sus credenciales.
 ejemplo C-Wall) no se añaden. La tabla de arriba muestra la imagen de cada
 uno en la app.
 
-**Instalación:** en HACS, busca **MySmartWindow**, descárgala y reinicia Home
-Assistant.
+**Instalación:** en HACS abre ⋮ → **Repositorios personalizados**, añade
+`https://github.com/mysmartwindow-official/mysmartwindow-homeassistant` con la
+categoría **Integración**, descarga **MySmartWindow** y reinicia Home
+Assistant. Si buscas "MySmartWindow" en HACS sin añadir el repositorio
+personalizado, aparece el repositorio antiguo `IoTFenster/MySmartWindow`, que
+ya no se mantiene. Este paso dejará de hacer falta cuando HACS incluya este
+repositorio.
 
 **Configuración:** obtén un token de acceso siguiendo la
 [guía para desarrolladores](https://www.mysmartwindow.es/training/get-start.html)

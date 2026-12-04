@@ -50,8 +50,6 @@ _LOGGER = logging.getLogger(__name__)
 PARTS_PER_MILLION = "ppm"
 
 OP_SENSORS = COMMANDS["OP_SENSORS"]["op"]
-OP_TEMPERATURE = COMMANDS["TEMPERATURE"]["op"]
-OP_HUMIDITY = COMMANDS["HUMEDITY"]["op"]
 OP_PRESSURE = COMMANDS["BAROMETRO"]["op"]
 
 # op -> (label, device class, unit). Units are only set where the
@@ -224,12 +222,6 @@ class SensorReader:
             op = sensor_op({"Op": item.get("op")})
             if op is not None and "value" in item:
                 values[op] = item["value"]
-        # Some devices answer temperature and humidity 0.0 together now and
-        # then: a reading that cannot be real, so it is skipped.
-        if values.get(OP_TEMPERATURE) == 0 and values.get(OP_HUMIDITY) == 0:
-            values.pop(OP_TEMPERATURE)
-            values.pop(OP_HUMIDITY)
-            values[-1] = True  # marker: the device answered
         return values
 
 
@@ -350,18 +342,11 @@ class MySmartWindowSensor(MySmartWindowEntity, SensorEntity):
             self._set_problem(None, self._op)
             self._attr_native_value = self._convert(values[self._op])
             return
-        if values.get(-1) and self._op in (OP_TEMPERATURE, OP_HUMIDITY):
-            # Discarded 0.0 reading: keep the last value.
-            self._set_problem(None, self._op)
-            return
         # The device does not support OP_SENSORS or left this reading out.
         single = await self._async_request(self._op, newline=True, poll=True)
         if single is None or "value" not in single:
             return
-        value = single["value"]
-        if self._op in (OP_TEMPERATURE, OP_HUMIDITY) and value == 0:
-            return
-        self._attr_native_value = self._convert(value)
+        self._attr_native_value = self._convert(single["value"])
 
 
 class MySmartWindowLevelSensor(MySmartWindowSensor):

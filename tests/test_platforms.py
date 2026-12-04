@@ -629,23 +629,26 @@ async def test_sensors_fall_back_to_single_reads(
     assert hass.states.get(TEMP).state == "18.0"
 
 
-async def test_zero_temperature_and_humidity_are_discarded(
+async def test_zero_temperature_and_humidity_are_shown_as_reported(
     hass: HomeAssistant, setup_integration: MockConfigEntry, fake_window: FakeWindow
 ) -> None:
-    """0.0 °C with 0.0 % together is a bad reading: the last values stay."""
+    """Readings are shown as the device reports them, also 0.0 with 0.0."""
     fake_window.state[4] = 0.0
     fake_window.state[5] = 0.0
     await _poll(hass)
-    assert hass.states.get(TEMP).state == "22.5"
-    assert hass.states.get(HUMIDITY).state == "48.0"
+    assert hass.states.get(TEMP).state == "0.0"
+    assert hass.states.get(HUMIDITY).state == "0.0"
     # Also when read one by one.
-    fake_window.error_ops = {62}
-    await _poll(hass, 40)
-    assert hass.states.get(TEMP).state == "22.5"
     fake_window.state[4] = 21.0
     fake_window.state[5] = 45.0
-    await _poll(hass, 60)
+    await _poll(hass, 40)
     assert hass.states.get(TEMP).state == "21.0"
+    fake_window.error_ops = {62}
+    fake_window.state[4] = 0.0
+    fake_window.state[5] = 0.0
+    await _poll(hass, 60)
+    assert hass.states.get(TEMP).state == "0.0"
+    assert hass.states.get(HUMIDITY).state == "0.0"
 
 
 async def test_error_reply_is_not_reported_as_token_problem(

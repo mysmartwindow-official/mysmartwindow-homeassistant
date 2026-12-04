@@ -26,7 +26,6 @@
   reads still 4.
 - A new command while the blind was moving (`{"ack": false}`) was reported as
   a changed home token. It is now an error shown to the user ("busy").
-- Temperature and humidity readings of 0.0 together are discarded.
 
 ### Changed
 - The blind shows its movement: after a command it is shown opening or closing
@@ -52,6 +51,8 @@
   firmware).
 - Changing the LED colour while it is on no longer sends "on" first.
 - README: rename windows in the MySmartWindow app; Home Assistant follows.
+- README: install through a HACS custom repository until HACS lists this
+  repository; searching HACS still finds the old, unmaintained one.
 - New sensors "Calidad del aire", "Nivel CO2" and "Nivel VOC" show the level
   texts of the MySmartWindow app (e.g. "Excelente", "Aire fresco", "Ideal")
   with the same thresholds; attributes give the app colour, the reading and,
@@ -64,7 +65,7 @@
 - README: pictures of the supported devices, as shown in the MySmartWindow app.
 
 ### Development
-- 90 automated tests (97% coverage); the simulated device now answers op 62,
+- 116 automated tests (98% coverage); the simulated device now answers op 62,
   busy replies and moving blinds, with real device ids.
 
 ## 1.0.6
