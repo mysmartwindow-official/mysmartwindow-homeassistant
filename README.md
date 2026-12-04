@@ -9,15 +9,17 @@ and their credentials.
 
 ## Supported devices
 
-| Family | Models |
-|---|---|
-| Connect-1 | EB101, EB100, EB110 |
-| Connect-2 | AC100, AC110 |
-| Connect-2 Security | AC200, AC210 |
-| C-Evo | CE100, CE200 |
-| Elite | SA110 |
-| C-Pulsar | CP100, CP110 |
-| C-Smart | SM100, SM110 |
+| | Family | Models |
+|---|---|---|
+| <img src="https://raw.githubusercontent.com/mysmartwindow-official/mysmartwindow-homeassistant/main/images/devices/connect-1.png" width="72" alt="Connect-1"> | Connect-1 | EB101, EB100, EB110 |
+| <img src="https://raw.githubusercontent.com/mysmartwindow-official/mysmartwindow-homeassistant/main/images/devices/connect-2.png" width="72" alt="Connect-2"> | Connect-2 | AC100, AC110 |
+| <img src="https://raw.githubusercontent.com/mysmartwindow-official/mysmartwindow-homeassistant/main/images/devices/connect-2-security.png" width="72" alt="Connect-2 Security"> | Connect-2 Security | AC200, AC210 |
+| <img src="https://raw.githubusercontent.com/mysmartwindow-official/mysmartwindow-homeassistant/main/images/devices/c-evo.png" width="72" alt="C-Evo"> | C-Evo | CE100, CE200 |
+| <img src="https://raw.githubusercontent.com/mysmartwindow-official/mysmartwindow-homeassistant/main/images/devices/elite.png" width="72" alt="Elite"> | Elite | SA110 |
+| <img src="https://raw.githubusercontent.com/mysmartwindow-official/mysmartwindow-homeassistant/main/images/devices/c-pulsar.png" width="72" alt="C-Pulsar"> | C-Pulsar | CP100, CP110 |
+| | C-Smart | SM100, SM110 |
+
+The pictures are the ones the MySmartWindow app shows for each device.
 
 The model is the first five characters of the device id (e.g. `AC110…`).
 Other devices of the account (for example C-Wall) are not added. What each
@@ -128,7 +130,8 @@ obtener la lista de dispositivos y sus credenciales.
 **Dispositivos compatibles:** Connect-1 (EB101, EB100, EB110), Connect-2
 (AC100, AC110), Connect-2 Security (AC200, AC210), C-Evo (CE100, CE200), Elite
 (SA110), C-Pulsar (CP100, CP110) y C-Smart (SM100, SM110). Los demás (por
-ejemplo C-Wall) no se añaden.
+ejemplo C-Wall) no se añaden. La tabla de arriba muestra la imagen de cada
+uno en la app.
 
 **Instalación:** en HACS, busca **MySmartWindow**, descárgala y reinicia Home
 Assistant.

@@ -59,6 +59,9 @@
   datos" (777, or VOC 0) are shown as unknown.
 - Sensors show the decimals of the app (humidity, CO₂, IAQ and pressure
   without decimals, temperature and VOC with one) and better icons.
+- Brand images: the icon is now also shipped at 512 px, and the MySmartWindow
+  logo is included for light and dark themes.
+- README: pictures of the supported devices, as shown in the MySmartWindow app.
 
 ### Development
 - 90 automated tests (97% coverage); the simulated device now answers op 62,
