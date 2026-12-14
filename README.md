@@ -133,8 +133,10 @@ from then on you get update notices.
 
 ## Removal
 
-Settings → Devices & services → MySmartWindow → ⋮ → **Delete**. If installed
-with HACS, also remove it from HACS and restart Home Assistant.
+Settings → Devices & services → MySmartWindow → ⋮ → **Delete**. Then, if you
+installed it with the Marketplace or HACS, uninstall it there and restart Home
+Assistant (the Marketplace only lets you uninstall it once the integration has
+been deleted).
 
 ## Development
 
@@ -218,7 +220,7 @@ las entidades y las automatizaciones.
 **Configuración:** obtén un token de acceso siguiendo la
 [guía para desarrolladores](https://www.mysmartwindow.es/training/get-start.html)
 (en la app, el usuario principal de la casa abre **Integración** y pulsa
-**Generar**). Después, en Home Assistant: **Ajustes → Dispositivos y servicios →
+**Generar**). Después, en Home Assistant: **Configuración → Dispositivos y servicios →
 Añadir integración → MySmartWindow** y pega el token.
 
 **Problemas frecuentes:** si las entidades aparecen como "no disponible", el
@@ -226,5 +228,6 @@ dispositivo no responde: comprueba que está encendido y en la misma red. Si el
 registro indica que el token de la casa puede haber cambiado, recarga la
 integración y, si persiste, elimínala y vuelve a añadirla con un token nuevo.
 
-**Desinstalación:** Ajustes → Dispositivos y servicios → MySmartWindow → ⋮ →
-**Eliminar**, y quítala también de HACS.
+**Desinstalación:** Configuración → Dispositivos y servicios → MySmartWindow → ⋮
+→ **Eliminar**. Después, si la instalaste con el Marketplace o con HACS,
+desinstálala allí y reinicia Home Assistant.
