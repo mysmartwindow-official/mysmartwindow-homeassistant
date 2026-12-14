@@ -163,6 +163,100 @@ async def test_migration_from_1_0_5_registry(
     assert entity_registry.async_get(old_sensor.entity_id).device_id == window_device.id
 
 
+async def test_migration_removes_duplicates_of_migrated_sensors(
+    hass: HomeAssistant, config_entry: MockConfigEntry, fake_window: FakeWindow, caplog
+) -> None:
+    """1.0.5 installed over 1.0.6+ leaves "<ip>-<op>" copies: they are removed.
+
+    Migrating them to the window id already in use raised ValueError and the
+    whole entry failed to load (seen on Home Assistant 2026.11.3).
+    """
+    config_entry.add_to_hass(hass)
+    device_registry = dr.async_get(hass)
+    entity_registry = er.async_get(hass)
+    # The sensor of 1.0.6+, with the entity id used by the user's automations.
+    kept = entity_registry.async_get_or_create(
+        "sensor",
+        DOMAIN,
+        f"{FULL_ID}-4",
+        config_entry=config_entry,
+        suggested_object_id="salon_ventana_sensor_4",
+    )
+    # What 1.0.5 created afterwards: a device per sensor and "_2" copies.
+    sensor_device = device_registry.async_get_or_create(
+        config_entry_id=config_entry.entry_id,
+        identifiers={(DOMAIN, "127.0.0.1-4")},
+        name="Salon - Ventana - Sensor 4",
+    )
+    duplicate = entity_registry.async_get_or_create(
+        "sensor",
+        DOMAIN,
+        "127.0.0.1-4",
+        config_entry=config_entry,
+        device_id=sensor_device.id,
+        suggested_object_id="salon_ventana_sensor_4",
+    )
+    assert duplicate.entity_id == "sensor.salon_ventana_sensor_4_2"
+    # A 1.0.5 sensor without a newer copy is still migrated.
+    migrated = entity_registry.async_get_or_create(
+        "sensor",
+        DOMAIN,
+        "127.0.0.1-5",
+        config_entry=config_entry,
+        suggested_object_id="salon_ventana_sensor_5",
+    )
+
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert config_entry.state is ConfigEntryState.LOADED
+    assert entity_registry.async_get(duplicate.entity_id) is None
+    assert hass.states.get(duplicate.entity_id) is None
+    assert entity_registry.async_get(kept.entity_id).unique_id == f"{FULL_ID}-4"
+    assert hass.states.get("sensor.salon_ventana_sensor_4").state == "22.5"
+    assert entity_registry.async_get(migrated.entity_id).unique_id == f"{FULL_ID}-5"
+    assert device_registry.async_get(sensor_device.id) is None
+    assert caplog.text.count("duplicate sensors") == 1
+    assert "Removed 1 duplicate sensors" in caplog.text
+
+
+async def test_migration_follows_old_ips_and_skips_ambiguous_ones(
+    hass: HomeAssistant, fake_window: FakeWindow, caplog
+) -> None:
+    """Saved and fresh IPs are both migrated; swapped IPs and other platforms not."""
+    # Saved at setup: the full window at .9 and the basic one at .1. The cloud
+    # now reports .1 and .2, so .1 belonged to two windows.
+    stored = cloud_buildings(ip="127.0.0.9", basic_ip="127.0.0.1")
+    entry = MockConfigEntry(
+        domain=DOMAIN, data={"cloud_token": "t", "devices": stored}, minor_version=2
+    )
+    entry.add_to_hass(hass)
+    entity_registry = er.async_get(hass)
+    old_ip = entity_registry.async_get_or_create(
+        "sensor",
+        DOMAIN,
+        "127.0.0.9-4",
+        config_entry=entry,
+        suggested_object_id="salon_temperatura",
+    ).entity_id
+    ambiguous = entity_registry.async_get_or_create(
+        "sensor", DOMAIN, "127.0.0.1-5", config_entry=entry
+    ).entity_id
+    other_platform = entity_registry.async_get_or_create(
+        "light", DOMAIN, "127.0.0.9-68", config_entry=entry
+    ).entity_id
+
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert entry.state is ConfigEntryState.LOADED
+    assert entity_registry.async_get(old_ip).unique_id == f"{FULL_ID}-4"
+    assert hass.states.get("sensor.salon_temperatura").state == "22.5"
+    assert entity_registry.async_get(ambiguous).unique_id == "127.0.0.1-5"
+    assert entity_registry.async_get(other_platform).unique_id == "127.0.0.9-68"
+    assert "duplicate sensors" not in caplog.text
+
+
 async def test_extra_sensors_are_disabled_once(
     hass: HomeAssistant, fake_window: FakeWindow, aioclient_mock
 ) -> None:

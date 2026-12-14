@@ -117,6 +117,11 @@ async def _async_migrate_sensor_unique_ids(
     """Move sensor unique ids from ``<ip>-<op>`` to ``<window id>-<op>``.
 
     The IP can change; the window id does not. Entity ids are preserved.
+
+    If an entity with the new unique id already exists, the old one is a
+    duplicate (e.g. created by 1.0.5 installed over 1.0.6+, with a ``_2``
+    entity id) and is removed: migrating it would raise and the whole entry
+    would fail to load.
     """
     ip_to_window: dict[str, str | None] = {}
     for data in (stored, fresh):
@@ -128,6 +133,9 @@ async def _async_migrate_sensor_unique_ids(
             # Two windows behind the same IP: ambiguous, leave untouched.
             ip_to_window[ip] = known if known == window["Id_Window"] else None
 
+    entity_registry = er.async_get(hass)
+    duplicates: list[str] = []
+
     @callback
     def _migrate(entity: er.RegistryEntry) -> dict[str, Any] | None:
         if entity.domain != "sensor":
@@ -136,9 +144,21 @@ async def _async_migrate_sensor_unique_ids(
         window_id = ip_to_window.get(ip) if sep else None
         if not window_id:
             return None
-        return {"new_unique_id": f"{window_id}-{op}"}
+        new_unique_id = f"{window_id}-{op}"
+        if entity_registry.async_get_entity_id("sensor", DOMAIN, new_unique_id):
+            duplicates.append(entity.entity_id)
+            entity_registry.async_remove(entity.entity_id)
+            return None
+        return {"new_unique_id": new_unique_id}
 
     await er.async_migrate_entries(hass, entry.entry_id, _migrate)
+    if duplicates:
+        _LOGGER.warning(
+            "Removed %d duplicate sensors left by an older version of the "
+            "integration (%s); the original sensors are kept",
+            len(duplicates),
+            ", ".join(duplicates),
+        )
 
 
 # Platform of the entities whose unique id is the window id, and the service

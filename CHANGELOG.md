@@ -26,6 +26,10 @@
   reads still 4.
 - A new command while the blind was moving (`{"ack": false}`) was reported as
   a changed home token. It is now an error shown to the user ("busy").
+- The integration failed to load ("Unique id ... is already in use") after the
+  old 1.0.5 had been installed over 1.0.6 or later: its duplicate sensors
+  (entity ids ending in `_2`) are now removed, with one warning in the log, and
+  the original sensors keep their entity ids.
 
 ### Changed
 - The blind shows its movement: after a command it is shown opening or closing
@@ -65,7 +69,7 @@
 - README: pictures of the supported devices, as shown in the MySmartWindow app.
 
 ### Development
-- 116 automated tests (98% coverage); the simulated device now answers op 62,
+- 118 automated tests (98% coverage); the simulated device now answers op 62,
   busy replies and moving blinds, with real device ids.
 
 ## 1.0.6
