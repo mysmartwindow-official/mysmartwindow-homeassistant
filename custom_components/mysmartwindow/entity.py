@@ -56,11 +56,13 @@ class MySmartWindowEntity(Entity):
         self._attr_device_info = window_device_info(window, room_name)
         self._command_seq = 0
         self._offline_unsub: CALLBACK_TYPE | None = None
+        self._removed = False
 
     _problem: str | None = None
 
     async def async_will_remove_from_hass(self) -> None:
         """Cancel the pending cloud refresh check."""
+        self._removed = True
         self._cancel_offline_check()
 
     async def _async_request(
@@ -195,7 +197,7 @@ class MySmartWindowEntity(Entity):
         A device that got a new IP from the router stops answering; the cloud
         knows the new one.
         """
-        if self._offline_unsub is not None or self.hass is None:
+        if self._offline_unsub is not None or self.hass is None or self._removed:
             return
         self._offline_unsub = async_call_later(
             self.hass, OFFLINE_REFRESH_DELAY, self._async_offline_check
@@ -216,5 +218,6 @@ class MySmartWindowEntity(Entity):
             await refresher.async_refresh(f"{self._attr_name} is {self._problem}")
         # Still failing (the cloud had nothing new, or asking again was too
         # soon): check again later. The refresher spaces out cloud requests.
+        # Not if the refresh reloaded the entry and removed this entity.
         if self._problem in _CLOUD_PROBLEMS and self.hass is not None:
             self._schedule_offline_check()

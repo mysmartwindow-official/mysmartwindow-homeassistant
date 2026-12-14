@@ -30,6 +30,9 @@
   old 1.0.5 had been installed over 1.0.6 or later: its duplicate sensors
   (entity ids ending in `_2`) are now removed, with one warning in the log, and
   the original sensors keep their entity ids.
+- After a cloud refresh that reloaded the integration (for example a new home
+  token), the removed entities kept checking every 3 minutes whether to ask
+  the cloud again. They now stop when they are removed.
 
 ### Changed
 - The blind shows its movement: after a command it is shown opening or closing

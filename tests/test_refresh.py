@@ -138,3 +138,36 @@ async def test_rejected_then_recovers(
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=40))
     await hass.async_block_till_done(wait_background_tasks=True)
     assert hass.states.get(TEMP).state == "22.5"
+
+
+async def test_offline_check_stops_when_the_refresh_removes_the_entity(
+    hass: HomeAssistant,
+) -> None:
+    """A cloud refresh that reloads the entry must not leave a timer behind.
+
+    The refresh after a rejected token reloads the entry, which removes the
+    entity while its offline check is still waiting for the refresh.
+    """
+    from types import SimpleNamespace
+
+    from custom_components.mysmartwindow.entity import MySmartWindowEntity
+
+    window = cloud_buildings()[0]["Home"]["Rooms"][0]["Windows"][0]
+    entity = MySmartWindowEntity(window, {"Bearer": "b"}, "Salon")
+    entity.hass = hass
+    entity._attr_name = "Salon - Ventana"
+    entity._problem = "rejected"
+
+    async def _refresh_that_reloads(_reason: str) -> None:
+        await entity.async_will_remove_from_hass()
+
+    entity.platform = SimpleNamespace(
+        config_entry=SimpleNamespace(
+            runtime_data=SimpleNamespace(async_refresh=_refresh_that_reloads)
+        )
+    )
+    await entity._async_offline_check(None)
+    assert entity._offline_unsub is None
+
+    entity._schedule_offline_check()
+    assert entity._offline_unsub is None
