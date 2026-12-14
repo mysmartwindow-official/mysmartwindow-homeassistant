@@ -55,8 +55,11 @@
   firmware).
 - Changing the LED colour while it is on no longer sends "on" first.
 - README: rename windows in the MySmartWindow app; Home Assistant follows.
-- README: install through a HACS custom repository until HACS lists this
-  repository; searching HACS still finds the old, unmaintained one.
+- README: install through the Home Assistant Marketplace (2026.11 or newer)
+  with "Add from link" or the My Home Assistant button; HACS custom
+  repositories only for 2026.10 or older. Warns not to install the old
+  `IoTFenster/MySmartWindow` catalog entry (1.0.5) and explains how to move
+  from it keeping devices and entities.
 - New sensors "Calidad del aire", "Nivel CO2" and "Nivel VOC" show the level
   texts of the MySmartWindow app (e.g. "Excelente", "Aire fresco", "Ideal")
   with the same thresholds; attributes give the app colour, the reading and,
