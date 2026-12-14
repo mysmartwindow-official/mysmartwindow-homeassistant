@@ -23,11 +23,47 @@ and their credentials.
 
 ## Installation
 
-**HACS (recommended):** open HACS, search for **MySmartWindow**, download it and
-restart Home Assistant.
+### Home Assistant 2026.11 or newer (recommended)
 
-**Manual:** copy `custom_components/mysmartwindow` into the
-`custom_components` folder of your Home Assistant configuration and restart.
+Home Assistant 2026.11 includes HACS as the **Marketplace**. This repository
+is not in its catalog yet, so add it from its link. The quickest way is this
+button: it opens the repository in your Home Assistant.
+
+[![Open this repository in your Home Assistant](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=mysmartwindow-official&repository=mysmartwindow-homeassistant&category=integration)
+
+Or step by step:
+
+1. Go to **Settings → Marketplace** and choose **Add from link**.
+2. Paste this link in **GitHub link** and press **Add**:
+   `https://github.com/mysmartwindow-official/mysmartwindow-homeassistant`
+   The first time, Home Assistant asks you to connect a GitHub account (you
+   sign in at github.com/login/device). It only reads public information.
+3. Two **MySmartWindow** entries appear. Open the one described as "Home
+   Assistant integration for MySmartWindow (IoTFenster) windows and blinds"
+   and press **Install**.
+4. Restart Home Assistant (**Restart Home Assistant** when it asks).
+
+New versions then show up as updates in Home Assistant.
+
+> **Do not install the other "MySmartWindow" entry.** It is the old
+> `IoTFenster/MySmartWindow` repository, described as "Documentation about the
+> devices available in the MySmartWindow APP". It stays at version 1.0.5 and
+> is no longer maintained. Installing it replaces this integration with 1.0.5
+> without any warning. Until this repository is in the catalog, searching the
+> Marketplace for "MySmartWindow" only finds that old entry.
+
+### Home Assistant 2026.10 or older
+
+In HACS open ⋮ → **Custom repositories**, add
+`https://github.com/mysmartwindow-official/mysmartwindow-homeassistant` with type
+**Integration**, download **MySmartWindow** and restart Home Assistant.
+
+### Manual
+
+Copy `custom_components/mysmartwindow` into the `custom_components` folder of
+your Home Assistant configuration and restart. You will not get update
+notices; to get them, see
+[Already have the old integration installed?](#already-have-the-old-integration-installed).
 
 ## Configuration
 
@@ -52,16 +88,33 @@ Device IPs and credentials are refreshed from the cloud every time Home
 Assistant starts or the integration is reloaded, so IP changes and new devices
 are picked up automatically.
 
-## Moving from the old repository
+## Already have the old integration installed?
 
 This is the maintained continuation of `IoTFenster/MySmartWindow`, which is no
 longer maintained. The integration keeps the same internal name
-(`mysmartwindow`), so your configuration, entities and automations are kept:
+(`mysmartwindow`), so your configuration, entities and automations are kept.
 
-1. In HACS, remove the old **MySmartWindow** repository (do not delete the
-   integration from Settings → Devices & services).
-2. Add this repository (HACS → ⋮ → Custom repositories → category
-   Integration), download it and restart Home Assistant.
+**Installed from HACS or the Marketplace:** installing this repository fails
+with "The mysmartwindow directory belongs to IoTFenster/MySmartWindow."
+
+> **Do not use the option Home Assistant offers to remove the old one.** It
+> deletes the integration together with its devices and entities.
+
+Instead:
+
+1. Make a backup.
+2. Move the folder `/config/custom_components/mysmartwindow` out of
+   `custom_components` (for example to `/config/mysmartwindow-old`). Use
+   Samba, SSH or a file editor.
+3. Restart Home Assistant.
+4. Install this repository as described above (**Add from link**) and
+   restart again.
+
+Your configuration and entities are kept.
+
+**Copied by hand from GitHub:** add this repository with **Add from link** and
+press **Install**. It replaces the folder and keeps your configuration, and
+from then on you get update notices.
 
 ## Troubleshooting
 
@@ -80,8 +133,10 @@ longer maintained. The integration keeps the same internal name
 
 ## Removal
 
-Settings → Devices & services → MySmartWindow → ⋮ → **Delete**. If installed
-with HACS, also remove it from HACS and restart Home Assistant.
+Settings → Devices & services → MySmartWindow → ⋮ → **Delete**. Then, if you
+installed it with the Marketplace or HACS, uninstall it there and restart Home
+Assistant (the Marketplace only lets you uninstall it once the integration has
+been deleted).
 
 ## Development
 
@@ -103,13 +158,69 @@ oscilobatientes, LED y sensores ambientales) desde Home Assistant. Tras el alta,
 la comunicación con los dispositivos es **local**; la nube solo se usa para
 obtener la lista de dispositivos y sus credenciales.
 
-**Instalación:** en HACS, busca **MySmartWindow**, descárgala y reinicia Home
-Assistant.
+**Instalación (Home Assistant 2026.11 o posterior, recomendada):** Home
+Assistant incluye HACS como **Marketplace**. Este repositorio aún no está en
+su catálogo, así que se añade desde su enlace. Lo más rápido es este botón:
+abre el repositorio en tu Home Assistant.
+
+[![Abrir este repositorio en tu Home Assistant](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=mysmartwindow-official&repository=mysmartwindow-homeassistant&category=integration)
+
+O paso a paso:
+
+1. Ve a **Configuración → Marketplace** y elige **Añadir desde enlace**.
+2. Pega este enlace en **Enlace de GitHub** y pulsa **Añadir**:
+   `https://github.com/mysmartwindow-official/mysmartwindow-homeassistant`
+   La primera vez, Home Assistant pide conectar una cuenta de GitHub (se
+   inicia sesión en github.com/login/device). Solo lee información pública.
+3. Aparecen dos entradas **MySmartWindow**. Abre la que se describe como
+   "Home Assistant integration for MySmartWindow (IoTFenster) windows and
+   blinds" y pulsa **Instalar**.
+4. Reinicia Home Assistant (**Reiniciar Home Assistant** cuando lo pida).
+
+Las versiones nuevas aparecen después como actualizaciones en Home Assistant.
+
+> **No instales la otra entrada "MySmartWindow".** Es el repositorio antiguo
+> `IoTFenster/MySmartWindow`, descrito como "Documentation about the devices
+> available in the MySmartWindow APP". Se queda en la versión 1.0.5 y ya no se
+> mantiene. Si lo instalas, sustituye esta integración por la 1.0.5 sin
+> avisar. Mientras este repositorio no esté en el catálogo, si buscas
+> "MySmartWindow" en el Marketplace solo aparece esa entrada antigua.
+
+**HACS (Home Assistant 2026.10 o anterior):** en HACS abre ⋮ →
+**Repositorios personalizados**, añade
+`https://github.com/mysmartwindow-official/mysmartwindow-homeassistant` con el
+tipo **Integración**, descarga **MySmartWindow** y reinicia Home Assistant.
+
+**Instalación manual:** copia `custom_components/mysmartwindow` en la carpeta
+`custom_components` de la configuración de Home Assistant y reinicia. Así no
+recibes avisos de actualización; para recibirlos, mira el apartado siguiente.
+
+**¿Ya tenías la integración antigua?** Esta es la continuación mantenida de
+`IoTFenster/MySmartWindow`, que ya no se mantiene. La integración conserva el
+mismo nombre interno (`mysmartwindow`), así que se conservan la configuración,
+las entidades y las automatizaciones.
+
+- **Instalada desde HACS o el Marketplace:** al instalar este repositorio
+  aparece "El directorio mysmartwindow pertenece a IoTFenster/MySmartWindow."
+  **No uses la opción que ofrece Home Assistant para eliminar la antigua:**
+  borra la integración junto con sus dispositivos y entidades. En su lugar:
+  1. Haz una copia de seguridad.
+  2. Mueve la carpeta `/config/custom_components/mysmartwindow` fuera de
+     `custom_components` (por ejemplo a `/config/mysmartwindow-old`). Usa
+     Samba, SSH o un editor de archivos.
+  3. Reinicia Home Assistant.
+  4. Instala este repositorio como se indica arriba (**Añadir desde enlace**)
+     y vuelve a reiniciar.
+
+  Se conservan la configuración y las entidades.
+- **Copiada a mano desde GitHub:** añade este repositorio con **Añadir desde
+  enlace** y pulsa **Instalar**. Sustituye la carpeta, conserva la
+  configuración y desde entonces recibes avisos de actualización.
 
 **Configuración:** obtén un token de acceso siguiendo la
 [guía para desarrolladores](https://www.mysmartwindow.es/training/get-start.html)
 (en la app, el usuario principal de la casa abre **Integración** y pulsa
-**Generar**). Después, en Home Assistant: **Ajustes → Dispositivos y servicios →
+**Generar**). Después, en Home Assistant: **Configuración → Dispositivos y servicios →
 Añadir integración → MySmartWindow** y pega el token.
 
 **Problemas frecuentes:** si las entidades aparecen como "no disponible", el
@@ -117,5 +228,6 @@ dispositivo no responde: comprueba que está encendido y en la misma red. Si el
 registro indica que el token de la casa puede haber cambiado, recarga la
 integración y, si persiste, elimínala y vuelve a añadirla con un token nuevo.
 
-**Desinstalación:** Ajustes → Dispositivos y servicios → MySmartWindow → ⋮ →
-**Eliminar**, y quítala también de HACS.
+**Desinstalación:** Configuración → Dispositivos y servicios → MySmartWindow → ⋮
+→ **Eliminar**. Después, si la instalaste con el Marketplace o con HACS,
+desinstálala allí y reinicia Home Assistant.
