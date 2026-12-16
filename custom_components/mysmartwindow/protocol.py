@@ -17,9 +17,11 @@ import asyncio
 import json
 import logging
 import time
+from collections.abc import Callable
 from typing import Any
 
 from .const import (
+    COMMAND_READ_TIMEOUT,
     CONNECT_TIMEOUT,
     OFFLINE_BACKOFF,
     READ_LIMIT,
@@ -35,6 +37,10 @@ _DECODER = json.JSONDecoder()
 # Per-IP state shared by every entity of the same device.
 _locks: dict[str, asyncio.Lock] = {}
 _offline_until: dict[str, float] = {}
+
+
+class Superseded(Exception):
+    """A newer command for the same entity was issued while this one waited."""
 
 
 def reset_state() -> None:
@@ -69,6 +75,7 @@ async def async_send(
     newline: bool = False,
     port: int | None = None,
     poll: bool = False,
+    superseded: Callable[[], bool] | None = None,
 ) -> dict[str, Any] | None:
     """Send one operation to a device and return its parsed reply.
 
@@ -76,7 +83,9 @@ async def async_send(
     time, and an empty dict when it answers something that is not a JSON
     object (real devices reply ``b"\\x00"`` to some reads). With
     ``poll=True`` the request is skipped (None) while the device is in
-    back-off after a failure.
+    back-off after a failure. Commands (``poll=False``) wait longer for the
+    reply. ``superseded`` is checked once the device is free: if it returns
+    True the command is not sent and Superseded is raised.
     """
     if poll and _in_backoff(host):
         return None
@@ -85,7 +94,12 @@ async def async_send(
         # The device may have failed while this request was waiting.
         if poll and _in_backoff(host):
             return None
-        response, reached = await _async_exchange(host, bearer, op, args, newline, port)
+        if superseded is not None and superseded():
+            raise Superseded
+        read_timeout = READ_TIMEOUT if poll else COMMAND_READ_TIMEOUT
+        response, reached = await _async_exchange(
+            host, bearer, op, args, newline, port, read_timeout
+        )
         if reached:
             _offline_until.pop(host, None)
         else:
@@ -101,6 +115,7 @@ async def _async_exchange(
     args: Any,
     newline: bool,
     port: int | None,
+    read_timeout: float,
 ) -> tuple[dict[str, Any] | None, bool]:
     """Open a connection, send one message and read one reply.
 
@@ -119,7 +134,7 @@ async def _async_exchange(
         )
         writer.write(payload.encode())
         await writer.drain()
-        raw = await asyncio.wait_for(reader.read(READ_LIMIT), READ_TIMEOUT)
+        raw = await asyncio.wait_for(reader.read(READ_LIMIT), read_timeout)
     except (TimeoutError, OSError) as err:
         _LOGGER.debug("op %s to %s failed: %r", op, host, err)
         return None, False

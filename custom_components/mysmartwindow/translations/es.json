@@ -14,5 +14,19 @@
       "cannot_connect": "No se ha podido contactar con la nube de MySmartWindow. Comprueba la conexión a internet e inténtalo de nuevo.",
       "unknown": "Error inesperado. Revisa los registros de Home Assistant."
     }
+  },
+  "exceptions": {
+    "not_responding": {
+      "message": "{name} no responde. Comprueba que está encendido y conectado a la red."
+    },
+    "busy": {
+      "message": "{name} está ocupado (por ejemplo, la persiana aún se está moviendo) y no ha aceptado la orden. Inténtalo de nuevo en unos segundos."
+    },
+    "not_supported": {
+      "message": "{name} no admite esta orden."
+    },
+    "unknown_color": {
+      "message": "Color desconocido o no disponible: {color}."
+    }
   }
 }

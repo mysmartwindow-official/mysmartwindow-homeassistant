@@ -14,7 +14,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.mysmartwindow.const import CLOUD_API_URL, DOMAIN
 
-from .simulator import FakeWindow, cloud_buildings
+from .simulator import FULL_ID, FakeWindow, cloud_buildings
 
 TEMP = "sensor.salon_ventana_temperatura"
 
@@ -50,10 +50,10 @@ async def test_new_ip_is_picked_up(
 
     # The cloud (fixture) reports 127.0.0.1: the device is reached there.
     assert hass.states.get(TEMP).state == "22.5"
-    assert registry.async_get(old.entity_id).unique_id == "WIN-EVO-1-4"
+    assert registry.async_get(old.entity_id).unique_id == f"{FULL_ID}-4"
     window = entry.data["devices"][0]["Home"]["Rooms"][0]["Windows"][0]
     assert window["Ip"] == "127.0.0.1"
-    assert len(hass.states.async_entity_ids("sensor")) == 3
+    assert len(hass.states.async_entity_ids("sensor")) == 12
 
 
 async def test_new_home_token_is_picked_up(
@@ -106,7 +106,7 @@ async def test_empty_cloud_answer_keeps_saved_data(
     aioclient_mock.get(CLOUD_API_URL, json={"Remote_Data": {"Creator_Buildings": []}})
     entry = _entry(cloud_buildings())
     await _setup(hass, entry)
-    assert len(hass.states.async_entity_ids()) == 7
+    assert len(hass.states.async_entity_ids()) == 16
     assert entry.data["devices"] == cloud_buildings()
 
 
@@ -116,7 +116,7 @@ async def test_entry_without_token_uses_saved_data(
     """Entries without a token are set up from the saved data."""
     entry = MockConfigEntry(domain=DOMAIN, data={"devices": cloud_buildings()})
     await _setup(hass, entry)
-    assert len(hass.states.async_entity_ids()) == 7
+    assert len(hass.states.async_entity_ids()) == 16
 
 
 async def test_rejected_then_recovers(
@@ -138,3 +138,36 @@ async def test_rejected_then_recovers(
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=40))
     await hass.async_block_till_done(wait_background_tasks=True)
     assert hass.states.get(TEMP).state == "22.5"
+
+
+async def test_offline_check_stops_when_the_refresh_removes_the_entity(
+    hass: HomeAssistant,
+) -> None:
+    """A cloud refresh that reloads the entry must not leave a timer behind.
+
+    The refresh after a rejected token reloads the entry, which removes the
+    entity while its offline check is still waiting for the refresh.
+    """
+    from types import SimpleNamespace
+
+    from custom_components.mysmartwindow.entity import MySmartWindowEntity
+
+    window = cloud_buildings()[0]["Home"]["Rooms"][0]["Windows"][0]
+    entity = MySmartWindowEntity(window, {"Bearer": "b"}, "Salon")
+    entity.hass = hass
+    entity._attr_name = "Salon - Ventana"
+    entity._problem = "rejected"
+
+    async def _refresh_that_reloads(_reason: str) -> None:
+        await entity.async_will_remove_from_hass()
+
+    entity.platform = SimpleNamespace(
+        config_entry=SimpleNamespace(
+            runtime_data=SimpleNamespace(async_refresh=_refresh_that_reloads)
+        )
+    )
+    await entity._async_offline_check(None)
+    assert entity._offline_unsub is None
+
+    entity._schedule_offline_check()
+    assert entity._offline_unsub is None

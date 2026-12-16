@@ -1,5 +1,83 @@
 # Changelog
 
+## 1.0.7
+
+### Breaking changes
+- Only the supported models are added: Connect-1 (EB101, EB100, EB110),
+  Connect-2 (AC100, AC110), Connect-2 Security (AC200, AC210), C-Evo (CE100,
+  CE200), Elite (SA110), C-Pulsar (CP100, CP110) and C-Smart (SM100, SM110).
+  Devices of other models (e.g. C-Wall) and their entities are removed, with
+  one warning in the log.
+- Entities follow the services enabled for each device in the cloud
+  (`Configuration.e_services`): blind only with S3, light only with S9,
+  tilt-and-turn switch only with S5. Entities of services a device does not
+  have are removed.
+- The light is on/off. Devices with colours (they report op 68) offer the 8
+  colours of the app as effects (`effect: Verde`); `rgb_color` is no longer
+  accepted. Update automations that set a colour.
+- Pressure is shown in hPa (devices report Pa). Home Assistant may ask to fix
+  the statistics unit of the pressure sensor once.
+- The opening sensor shows "Cerrada" / "Abierta" instead of 0 / 1 (checked on
+  a real AC110), so it no longer keeps numeric statistics.
+
+### Fixed
+- Commands to devices that confirm only when done (about 4 s) timed out and
+  marked the device unavailable. Commands now wait up to 10 seconds; periodic
+  reads still 4.
+- A new command while the blind was moving (`{"ack": false}`) was reported as
+  a changed home token. It is now an error shown to the user ("busy").
+- The integration failed to load ("Unique id ... is already in use") after the
+  old 1.0.5 had been installed over 1.0.6 or later: its duplicate sensors
+  (entity ids ending in `_2`) are now removed, with one warning in the log, and
+  the original sensors keep their entity ids.
+- After a cloud refresh that reloaded the integration (for example a new home
+  token), the removed entities kept checking every 3 minutes whether to ask
+  the cloud again. They now stop when they are removed.
+
+### Changed
+- The blind shows its movement: after a command it is shown opening or closing
+  and its position is read about every second until it stops (at most 90 s).
+  Devices report the new position when the blind stops, so the bar moves at
+  the end of the movement; a reversed or interrupted movement keeps being
+  followed until the blind reaches its target or stays still for 25 s.
+- If several commands are sent to the same entity while the device is busy,
+  only the latest one is sent.
+- Commands that fail raise an error in the UI or automation (not responding,
+  busy, not supported).
+- All sensors of a device are read with one request (op 62), falling back to
+  single reads on devices that do not support it.
+- Sensors are created from the enabled services (S1 opening, S2 temperature and
+  humidity, S7 CO₂, VOC, IAQ and pressure). Other readings listed by the cloud
+  are still created disabled.
+- The device page shows the model, firmware and MAC address; a diagnostic
+  sensor shows the IP.
+- Device data is refreshed from the cloud every 6 hours and a few minutes
+  after a device stops answering or rejects the home token (checked again
+  every 3 minutes while it lasts, asking the cloud at most every 10 minutes), reloading the
+  integration only if something relevant changed (IP, token, names, services,
+  firmware).
+- Changing the LED colour while it is on no longer sends "on" first.
+- README: rename windows in the MySmartWindow app; Home Assistant follows.
+- README: install through the Home Assistant Marketplace (2026.11 or newer)
+  with "Add from link" or the My Home Assistant button; HACS custom
+  repositories only for 2026.10 or older. Warns not to install the old
+  `IoTFenster/MySmartWindow` catalog entry (1.0.5) and explains how to move
+  from it keeping devices and entities.
+- New sensors "Calidad del aire", "Nivel CO2" and "Nivel VOC" show the level
+  texts of the MySmartWindow app (e.g. "Excelente", "Aire fresco", "Ideal")
+  with the same thresholds; attributes give the app colour, the reading and,
+  for IAQ, what it means and what to do. Readings the app shows as "sin
+  datos" (777, or VOC 0) are shown as unknown.
+- Sensors show the decimals of the app (humidity, CO₂, IAQ and pressure
+  without decimals, temperature and VOC with one) and better icons.
+- Brand images: the icon is now also shipped at 512 px, and the MySmartWindow
+  logo is included for light and dark themes.
+- README: pictures of the supported devices, as shown in the MySmartWindow app.
+
+### Development
+- 118 automated tests (98% coverage); the simulated device now answers op 62,
+  busy replies and moving blinds, with real device ids.
+
 ## 1.0.6
 
 ### Fixed

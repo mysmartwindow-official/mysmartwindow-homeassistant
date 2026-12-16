@@ -3,17 +3,36 @@
 from __future__ import annotations
 
 import logging
+from datetime import timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.event import async_track_time_interval
 
 from .cloud import CannotConnect, InvalidToken, async_fetch_buildings
-from .const import DOMAIN, PLATFORMS, SENSOR_OPS, STARTUP_CLOUD_TIMEOUT
-from .helpers import iter_windows, window_title
+from .const import (
+    CLOUD_REFRESH_INTERVAL,
+    DOMAIN,
+    PLATFORMS,
+    SENSOR_OPS,
+    SERVICE_BLIND,
+    SERVICE_LED,
+    SERVICE_OSCILO,
+    STARTUP_CLOUD_TIMEOUT,
+)
+from .entity import window_device_info
+from .helpers import (
+    is_supported,
+    iter_windows,
+    model_code,
+    relevant_data,
+    window_services,
+)
 from .protocol import reset_state
+from .refresher import CloudRefresher
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -24,6 +43,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     buildings = await _async_refresh_buildings(hass, entry, stored)
 
     await _async_migrate_sensor_unique_ids(hass, entry, stored, buildings)
+    _async_remove_unsupported(hass, entry, buildings)
 
     windows = list(iter_windows(buildings))
     _LOGGER.debug("Setting up %d windows", len(windows))
@@ -31,15 +51,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     device_registry = dr.async_get(hass)
     current = set()
     for _home, room_name, window in windows:
-        window_id = window["Id_Window"]
-        current.add((DOMAIN, window_id))
+        current.add((DOMAIN, window["Id_Window"]))
         device_registry.async_get_or_create(
-            config_entry_id=entry.entry_id,
-            identifiers={(DOMAIN, window_id)},
-            manufacturer="MySmartWindow",
-            model="Smart Window",
-            name=window_title(room_name, window),
+            config_entry_id=entry.entry_id, **window_device_info(window, room_name)
         )
+
+    refresher = CloudRefresher(hass, entry)
+    entry.runtime_data = refresher
+    entry.async_on_unload(
+        async_track_time_interval(
+            hass,
+            refresher.async_periodic,
+            timedelta(seconds=CLOUD_REFRESH_INTERVAL),
+            cancel_on_shutdown=True,
+        )
+    )
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
@@ -77,7 +103,7 @@ async def _async_refresh_buildings(
         _LOGGER.warning("The cloud returned no windows; keeping the saved data")
         return stored
 
-    if fresh != stored:
+    if relevant_data(fresh) != relevant_data(stored):
         _LOGGER.info("Device data updated from the MySmartWindow cloud")
         hass.config_entries.async_update_entry(
             entry, data={**entry.data, "devices": fresh}
@@ -91,6 +117,11 @@ async def _async_migrate_sensor_unique_ids(
     """Move sensor unique ids from ``<ip>-<op>`` to ``<window id>-<op>``.
 
     The IP can change; the window id does not. Entity ids are preserved.
+
+    If an entity with the new unique id already exists, the old one is a
+    duplicate (e.g. created by 1.0.5 installed over 1.0.6+, with a ``_2``
+    entity id) and is removed: migrating it would raise and the whole entry
+    would fail to load.
     """
     ip_to_window: dict[str, str | None] = {}
     for data in (stored, fresh):
@@ -102,6 +133,9 @@ async def _async_migrate_sensor_unique_ids(
             # Two windows behind the same IP: ambiguous, leave untouched.
             ip_to_window[ip] = known if known == window["Id_Window"] else None
 
+    entity_registry = er.async_get(hass)
+    duplicates: list[str] = []
+
     @callback
     def _migrate(entity: er.RegistryEntry) -> dict[str, Any] | None:
         if entity.domain != "sensor":
@@ -110,19 +144,87 @@ async def _async_migrate_sensor_unique_ids(
         window_id = ip_to_window.get(ip) if sep else None
         if not window_id:
             return None
-        return {"new_unique_id": f"{window_id}-{op}"}
+        new_unique_id = f"{window_id}-{op}"
+        if entity_registry.async_get_entity_id("sensor", DOMAIN, new_unique_id):
+            duplicates.append(entity.entity_id)
+            entity_registry.async_remove(entity.entity_id)
+            return None
+        return {"new_unique_id": new_unique_id}
 
     await er.async_migrate_entries(hass, entry.entry_id, _migrate)
+    if duplicates:
+        _LOGGER.warning(
+            "Removed %d duplicate sensors left by an older version of the "
+            "integration (%s); the original sensors are kept",
+            len(duplicates),
+            ", ".join(duplicates),
+        )
+
+
+# Platform of the entities whose unique id is the window id, and the service
+# each one needs.
+_WINDOW_ENTITY_SERVICES = {
+    "cover": SERVICE_BLIND,
+    "light": SERVICE_LED,
+    "switch": SERVICE_OSCILO,
+}
+
+
+@callback
+def _async_remove_unsupported(
+    hass: HomeAssistant, entry: ConfigEntry, buildings: list[Any]
+) -> None:
+    """Remove entities of unsupported models and of services a window lacks.
+
+    Only the models listed in SUPPORTED_MODELS are handled from 1.0.7; older
+    versions created entities for every device (e.g. a blind for a C-Wall
+    window). Their devices are removed by _async_remove_stale_devices.
+    """
+    entity_registry = er.async_get(hass)
+    unsupported: dict[str, str] = {}
+    services: dict[str, list[str]] = {}
+    for _home, _room, window in iter_windows(buildings, supported_only=False):
+        if is_supported(window):
+            services[window["Id_Window"]] = window_services(window)
+        else:
+            unsupported[window["Id_Window"]] = model_code(window)
+
+    removed_models: set[str] = set()
+    removed = 0
+    for entity in er.async_entries_for_config_entry(entity_registry, entry.entry_id):
+        unique_id = entity.unique_id
+        window_id = unique_id.split("-", 1)[0]
+        if window_id in unsupported:
+            removed_models.add(unsupported[window_id])
+        elif (
+            window_id in services
+            and entity.domain in _WINDOW_ENTITY_SERVICES
+            and _WINDOW_ENTITY_SERVICES[entity.domain] not in services[window_id]
+        ):
+            pass
+        else:
+            continue
+        entity_registry.async_remove(entity.entity_id)
+        removed += 1
+    if removed_models:
+        _LOGGER.warning(
+            "Removed the entities of devices not supported by this integration "
+            "(models %s). Supported: Connect-1, Connect-2, Connect-2 Security, "
+            "C-Evo, Elite, C-Pulsar and C-Smart",
+            ", ".join(sorted(removed_models)),
+        )
+    elif removed:
+        _LOGGER.info("Removed %d entities of services the devices do not have", removed)
 
 
 def _async_remove_stale_devices(
     hass: HomeAssistant, entry: ConfigEntry, current: set[tuple[str, str]]
 ) -> None:
-    """Remove devices that older versions created by name or by IP-op.
+    """Remove devices that are not a current, supported window.
 
     Up to 1.0.5 the platforms also registered one device per window name and
-    one device per sensor. Entities now attach to the window device, so those
-    leftovers are empty and can be removed.
+    one device per sensor; up to 1.0.6 every model got a device. Entities now
+    attach to the window device, so those leftovers can be removed.
     """
     device_registry = dr.async_get(hass)
     for device in dr.async_entries_for_config_entry(device_registry, entry.entry_id):

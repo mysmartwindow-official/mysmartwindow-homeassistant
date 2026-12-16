@@ -14,5 +14,19 @@
       "cannot_connect": "Could not reach the MySmartWindow cloud. Check your internet connection and try again.",
       "unknown": "Unexpected error. Check the Home Assistant logs."
     }
+  },
+  "exceptions": {
+    "not_responding": {
+      "message": "{name} is not responding. Check that it is powered on and connected to the network."
+    },
+    "busy": {
+      "message": "{name} is busy (for example, the blind is still moving) and did not accept the command. Try again in a few seconds."
+    },
+    "not_supported": {
+      "message": "{name} does not support this command."
+    },
+    "unknown_color": {
+      "message": "Unknown or unsupported colour: {color}."
+    }
   }
 }
